@@ -83,6 +83,35 @@ def db_health():
 
     return {"status": "ok", "database_connected": True}
 
+@app.get("/schema-check")
+def schema_check(
+    x_inventory_token: str | None = Header(
+        default=None, alias="X-Inventory-Token"
+    ),
+):
+    require_api_token(x_inventory_token)
+
+    with db_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                table_name,
+                column_name,
+                data_type,
+                is_nullable
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name IN (
+                  'products',
+                  'approved_users',
+                  'stock_movements',
+                  'inventory_balances'
+              )
+            ORDER BY table_name, ordinal_position
+            """
+        ).fetchall()
+
+    return {"columns": rows}
 
 @app.get("/products")
 def list_products(
