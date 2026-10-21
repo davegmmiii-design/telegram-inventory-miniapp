@@ -1,4 +1,5 @@
-
+from decimal import Decimal
+from pydantic import BaseModel, Field
 import hmac
 import os
 from contextlib import contextmanager
@@ -13,6 +14,16 @@ INVENTORY_API_TOKEN = os.getenv("INVENTORY_API_TOKEN")
 
 app = FastAPI(title=APP_NAME, version="0.2.0")
 
+class ProductCreate(BaseModel):
+    sku: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=1, max_length=160)
+    unit: str = Field(min_length=1, max_length=30)
+    min_stock: Decimal = Field(
+        default=Decimal("0"),
+        ge=0,
+        max_digits=14,
+        decimal_places=3,
+    )
 
 @contextmanager
 def db_connection():
@@ -112,6 +123,55 @@ def schema_check(
         ).fetchall()
 
     return {"columns": rows}
+
+@app.post("/products", status_code=201)
+def create_product(
+    payload: ProductCreate,
+    x_inventory_token: str | None = Header(
+        default=None, alias="X-Inventory-Token"
+    ),
+):
+    require_api_token(x_inventory_token)
+
+    sku = payload.sku.strip().upper()
+    name = payload.name.strip()
+    unit = payload.unit.strip()
+
+    if not sku or not name or not unit:
+        raise HTTPException(
+            status_code=422,
+            detail="SKU, name, and unit cannot be blank.",
+        )
+
+    with db_connection() as conn:
+        existing = conn.execute(
+            """
+            SELECT id
+            FROM public.products
+            WHERE UPPER(sku) = %s
+            LIMIT 1
+            """,
+            (sku,),
+        ).fetchone()
+
+        if existing:
+            raise HTTPException(
+                status_code=409,
+                detail="A product with this SKU already exists.",
+            )
+
+        row = conn.execute(
+            """
+            INSERT INTO public.products
+                (sku, name, unit, min_stock)
+            VALUES (%s, %s, %s, %s)
+            RETURNING id, sku, name, unit, min_stock,
+                      is_active, created_at
+            """,
+            (sku, name, unit, payload.min_stock),
+        ).fetchone()
+
+    return row
 
 @app.get("/products")
 def list_products(
