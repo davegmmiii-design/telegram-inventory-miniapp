@@ -3,484 +3,691 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#123b2b">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#145c45">
   <title>ZingStock Inventory</title>
 
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
   <style>
     :root {
-      color-scheme: light;
-      --green: #123b2b;
-      --green-light: #e8f2eb;
-      --orange: #f2a65a;
-      --background: #f5f7f5;
-      --surface: #ffffff;
-      --text: #1c2922;
-      --muted: #718077;
-      --border: #e4eae5;
-      --danger: #b93838;
+      --green: #145c45;
+      --green-dark: #0d4434;
+      --green-light: #e7f3ed;
+      --orange: #f4a340;
+      --bg: #f5f7f5;
+      --white: #fff;
+      --text: #20352c;
+      --muted: #718078;
+      --border: #e1e8e3;
+      --red: #b42318;
     }
 
     * { box-sizing: border-box; }
 
     body {
       margin: 0;
-      background: var(--background);
+      background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
-                   Roboto, Arial, sans-serif;
-      font-size: 15px;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-size: 14px;
     }
 
-    button, input, select { font: inherit; }
+    button, input, select, textarea { font: inherit; }
     button { cursor: pointer; }
 
-    .app {
-      max-width: 760px;
-      min-height: 100vh;
-      margin: auto;
-      padding-bottom: 92px;
-    }
-
-    .header {
-      padding: 24px 20px 26px;
-      color: white;
+    .topbar {
       background: var(--green);
-      border-radius: 0 0 24px 24px;
+      color: white;
+      padding: 22px 18px 26px;
     }
 
     .brand {
       display: flex;
       align-items: center;
       gap: 12px;
+      max-width: 1050px;
+      margin: auto;
     }
 
-    .brand-icon {
+    .logo {
+      width: 45px;
+      height: 45px;
+      border-radius: 13px;
       display: grid;
       place-items: center;
-      width: 46px;
-      height: 46px;
-      border-radius: 14px;
       background: var(--orange);
-      color: var(--green);
+      color: var(--green-dark);
       font-size: 25px;
-      font-weight: 800;
+      font-weight: 900;
     }
 
-    h1 { margin: 0; font-size: 21px; }
-    .subtitle { margin-top: 5px; color: #d1e0d6; font-size: 13px; }
+    .brand h1 { margin: 0; font-size: 23px; }
+    .brand p { margin: 4px 0 0; color: #d9e9df; }
 
-    .header-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-top: 25px;
+    main {
+      max-width: 1050px;
+      margin: -10px auto 40px;
+      padding: 0 14px;
     }
-
-    .eyebrow {
-      color: var(--muted);
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: .08em;
-      font-weight: 700;
-    }
-
-    .header .eyebrow { color: #c8d9ce; }
-    .header h2 { margin: 6px 0 0; font-size: 23px; }
 
     .status {
-      padding: 8px 11px;
-      border: 1px solid #456655;
-      border-radius: 20px;
-      color: #e0f2e5;
-      font-size: 12px;
-      white-space: nowrap;
-    }
-
-    main { padding: 20px; }
-
-    .notice {
-      padding: 13px 14px;
-      margin-bottom: 18px;
-      border: 1px solid #f0d6ae;
+      margin: 0 0 14px;
+      padding: 12px 14px;
+      background: white;
+      border: 1px solid var(--border);
       border-radius: 12px;
-      background: #fff7e9;
-      color: #78511c;
-      font-size: 13px;
-      line-height: 1.5;
+      overflow-wrap: anywhere;
     }
 
-    .section-heading {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      margin: 24px 0 14px;
-    }
-
-    .section-heading h2 { margin: 0; font-size: 18px; }
-
-    .muted { color: var(--muted); font-size: 13px; }
+    .status.error { color: var(--red); }
+    .status.success { color: var(--green); }
 
     .stats {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 12px;
+      margin-bottom: 16px;
     }
 
     .stat, .panel {
-      padding: 17px;
-      background: var(--surface);
+      background: var(--white);
       border: 1px solid var(--border);
-      border-radius: 16px;
+      border-radius: 15px;
+      padding: 16px;
+      min-width: 0;
     }
 
-    .stat-value {
-      margin-top: 10px;
-      font-size: 27px;
-      font-weight: 750;
-      color: var(--green);
-    }
+    .stat-label { color: var(--muted); font-size: 12px; }
+    .stat-value { font-size: 27px; font-weight: 800; margin-top: 6px; }
+    .stat-value.warning { color: #b66b09; }
 
-    .stat-label { color: var(--muted); font-size: 13px; }
-
-    .actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-
-    .primary, .secondary {
-      width: 100%;
-      padding: 13px 14px;
-      border-radius: 12px;
-      border: 0;
-      font-weight: 650;
-    }
-
-    .primary { background: var(--green); color: white; }
-    .secondary {
-      color: var(--green);
-      background: var(--green-light);
-      border: 1px solid #d5e6d9;
-    }
-
-    .primary:disabled, .secondary:disabled {
-      opacity: .5;
-      cursor: not-allowed;
-    }
-
-    .search {
-      width: 100%;
-      padding: 13px 14px;
-      margin-bottom: 12px;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      background: white;
-      outline-color: var(--green);
-    }
-
-    .empty {
-      padding: 28px 18px;
-      text-align: center;
-      border: 1px dashed #cbd7ce;
-      border-radius: 16px;
-      background: white;
-    }
-
-    .empty-icon { font-size: 34px; }
-    .empty h3 { margin: 12px 0 7px; font-size: 16px; }
-    .empty p {
-      max-width: 320px;
-      margin: 0 auto;
-      color: var(--muted);
-      font-size: 13px;
-      line-height: 1.6;
-    }
-
-    .page { display: none; }
-    .page.active { display: block; }
-
-    .field { margin-bottom: 15px; }
-    .field label {
-      display: block;
-      margin-bottom: 7px;
-      font-weight: 600;
-      font-size: 13px;
-    }
-
-    .field input, .field select {
-      width: 100%;
-      min-height: 45px;
-      padding: 11px;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      background: white;
-    }
-
-    .bottom-nav {
-      position: fixed;
-      z-index: 10;
-      bottom: 0;
-      left: 50%;
-      transform: translateX(-50%);
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      width: 100%;
-      max-width: 760px;
-      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
-      background: white;
-      border-top: 1px solid var(--border);
-    }
-
-    .nav-button {
+    .tabs {
       display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 4px;
-      padding: 7px 4px;
-      color: var(--muted);
-      border: 0;
-      border-radius: 10px;
-      background: transparent;
-      font-size: 11px;
+      gap: 7px;
+      overflow-x: auto;
+      padding: 4px 0 12px;
     }
 
-    .nav-button .icon { font-size: 20px; }
-    .nav-button.active {
-      background: var(--green-light);
-      color: var(--green);
+    .tab {
+      border: 1px solid var(--border);
+      background: white;
+      border-radius: 10px;
+      padding: 10px 14px;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .tab.active {
+      background: var(--green);
+      color: white;
+      border-color: var(--green);
+    }
+
+    .panel { margin-bottom: 14px; }
+    .panel h2 { margin: 0 0 6px; font-size: 18px; }
+    .subtext { color: var(--muted); margin: 0 0 16px; }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .field { display: grid; gap: 6px; margin-bottom: 14px; }
+    label { font-weight: 650; font-size: 13px; }
+
+    input, select, textarea {
+      width: 100%;
+      min-width: 0;
+      border: 1px solid #ccd8cf;
+      border-radius: 9px;
+      padding: 11px;
+      color: var(--text);
+      background: white;
+    }
+
+    textarea { resize: vertical; min-height: 75px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 12px;
+    }
+
+    .btn {
+      border: 0;
+      border-radius: 9px;
+      padding: 11px 15px;
       font-weight: 700;
     }
 
-    .message {
-      margin-top: 12px;
+    .btn-primary { background: var(--green); color: white; }
+    .btn-secondary { background: var(--green-light); color: var(--green-dark); }
+    .btn:disabled { opacity: .55; cursor: wait; }
+
+    .table-wrap { width: 100%; overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
       font-size: 13px;
-      color: var(--muted);
-      line-height: 1.5;
     }
 
-    footer {
-      padding: 0 20px 24px;
-      color: var(--muted);
-      text-align: center;
+    th, td {
+      padding: 12px 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    th { color: var(--muted); font-weight: 650; }
+
+    .pill {
+      display: inline-block;
+      border-radius: 20px;
+      padding: 4px 8px;
+      background: var(--green-light);
+      color: var(--green-dark);
       font-size: 11px;
+      font-weight: 750;
     }
 
-    @media (min-width: 600px) {
-      main { padding: 24px; }
-      .header { padding: 28px 24px; }
-      .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .pill.low { background: #fff0d9; color: #995700; }
+    .empty { padding: 24px 8px; text-align: center; color: var(--muted); }
+    .hidden { display: none !important; }
+    .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+    footer { text-align: center; color: var(--muted); font-size: 12px; padding: 12px; }
+
+    @media (max-width: 540px) {
+      .stats { gap: 7px; }
+      .stat { padding: 11px 9px; }
+      .stat-value { font-size: 22px; }
+      .stat-label { font-size: 11px; }
+      .grid { grid-template-columns: 1fr; }
+      .topbar { padding: 18px 14px 23px; }
+      .brand h1 { font-size: 21px; }
     }
   </style>
 </head>
 
 <body>
-<div class="app">
-  <header class="header">
+  <header class="topbar">
     <div class="brand">
-      <div class="brand-icon">Z</div>
+      <div class="logo">Z</div>
       <div>
         <h1>ZingStock</h1>
-        <div class="subtitle">Inventory management</div>
+        <p id="welcome">Inventory management</p>
       </div>
-    </div>
-
-    <div class="header-row">
-      <div>
-        <div class="eyebrow">Your workspace</div>
-        <h2 id="page-title">Inventory overview</h2>
-      </div>
-      <div class="status" id="connection-status">Setup pending</div>
     </div>
   </header>
 
   <main>
-    <div class="notice" id="setup-notice">
-      <strong>Initial setup</strong><br>
-      The interface is ready for development. Live inventory data and
-      user authentication will be connected in the next setup steps.
-    </div>
+    <div id="status" class="status">Connecting securely to Telegram…</div>
 
-    <section class="page active" id="page-inventory">
+    <section id="appContent" class="hidden">
       <div class="stats">
         <div class="stat">
-          <div class="stat-label">Products</div>
-          <div class="stat-value" id="product-count">—</div>
+          <div class="stat-label">Active products</div>
+          <div class="stat-value" id="productCount">—</div>
         </div>
         <div class="stat">
-          <div class="stat-label">Low stock</div>
-          <div class="stat-value" id="low-stock-count">—</div>
+          <div class="stat-label">Low-stock items</div>
+          <div class="stat-value warning" id="lowCount">—</div>
         </div>
         <div class="stat">
-          <div class="stat-label">Stock in today</div>
-          <div class="stat-value">—</div>
-        </div>
-        <div class="stat">
-          <div class="stat-label">Stock out today</div>
-          <div class="stat-value">—</div>
+          <div class="stat-label">Your role</div>
+          <div class="stat-value" id="roleValue" style="font-size:18px">—</div>
         </div>
       </div>
 
-      <div class="section-heading">
-        <h2>Quick actions</h2>
-      </div>
+      <nav class="tabs" aria-label="Inventory sections">
+        <button class="tab active" data-tab="inventory">Inventory</button>
+        <button class="tab" data-tab="movement">Stock movement</button>
+        <button class="tab" data-tab="history">History</button>
+        <button class="tab hidden" id="productsTab" data-tab="products">Add product</button>
+      </nav>
 
-      <div class="actions">
-        <button class="primary" data-go="movements">＋ Stock in</button>
-        <button class="secondary" data-go="movements">− Stock out</button>
-      </div>
+      <section class="panel" id="inventoryPanel">
+        <div class="toolbar">
+          <div>
+            <h2>Current inventory</h2>
+            <p class="subtext">Live balances from your database.</p>
+          </div>
+          <button class="btn btn-secondary" id="refreshBtn">Refresh</button>
+        </div>
 
-      <div class="section-heading">
-        <h2>Products</h2>
-        <span class="muted">Live data pending</span>
-      </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>SKU</th>
+                <th>Balance</th>
+                <th>Minimum</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="productsBody">
+              <tr><td colspan="5" class="empty">Loading inventory…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-      <input class="search" id="product-search"
-             type="search" placeholder="Search products…"
-             aria-label="Search products" disabled>
+      <section class="panel hidden" id="movementPanel">
+        <h2>Record stock movement</h2>
+        <p class="subtext">Every submission is checked by the backend.</p>
 
-      <div class="empty">
-        <div class="empty-icon">📦</div>
-        <h3>Inventory will appear here</h3>
-        <p>Once secure API authentication is connected, your products,
-           balances, units, and low-stock warnings will appear here.</p>
-      </div>
+        <form id="movementForm">
+          <div class="field">
+            <label for="movementProduct">Product</label>
+            <select id="movementProduct" required></select>
+          </div>
+
+          <div class="grid">
+            <div class="field">
+              <label for="movementType">Movement type</label>
+              <select id="movementType" required>
+                <option value="stock_in">Stock in — receive</option>
+                <option value="stock_out">Stock out — issue</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="quantity">Quantity</label>
+              <input id="quantity" type="number" min="0.001"
+                     step="0.001" inputmode="decimal" required>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="note">Note / reference (optional)</label>
+            <textarea id="note" maxlength="500"
+                      placeholder="e.g. Supplier delivery, invoice or issue reference"></textarea>
+          </div>
+
+          <button class="btn btn-primary" id="submitMovement" type="submit">
+            Save movement
+          </button>
+          <p class="hint">Please verify the product and quantity before saving.</p>
+        </form>
+      </section>
+
+      <section class="panel hidden" id="historyPanel">
+        <div class="toolbar">
+          <div>
+            <h2>Movement history</h2>
+            <p class="subtext">Latest 50 recorded movements.</p>
+          </div>
+          <button class="btn btn-secondary" id="historyRefresh">Refresh</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Product</th>
+                <th>Type</th>
+                <th>Quantity</th>
+                <th>Note</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody">
+              <tr><td colspan="5" class="empty">Loading history…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel hidden" id="productsPanel">
+        <h2>Add product</h2>
+        <p class="subtext">Available to administrators and managers.</p>
+
+        <form id="productForm">
+          <div class="grid">
+            <div class="field">
+              <label for="sku">SKU / item code</label>
+              <input id="sku" maxlength="60" required>
+            </div>
+            <div class="field">
+              <label for="productName">Product name</label>
+              <input id="productName" maxlength="160" required>
+            </div>
+          </div>
+          <div class="grid">
+            <div class="field">
+              <label for="unit">Unit of measure</label>
+              <input id="unit" maxlength="30"
+                     placeholder="e.g. kg, bag, carton, piece" required>
+            </div>
+            <div class="field">
+              <label for="minStock">Minimum stock level</label>
+              <input id="minStock" type="number" min="0" step="0.001"
+                     value="0" required>
+            </div>
+          </div>
+          <button class="btn btn-primary" id="addProductBtn" type="submit">
+            Add product
+          </button>
+        </form>
+      </section>
     </section>
 
-    <section class="page" id="page-movements">
-      <div class="section-heading">
-        <h2>Stock movement</h2>
-      </div>
-
-      <div class="panel">
-        <div class="field">
-          <label for="movement-type">Movement type</label>
-          <select id="movement-type">
-            <option value="stock_in">Stock in — receive items</option>
-            <option value="stock_out">Stock out — issue items</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <label for="movement-product">Product</label>
-          <select id="movement-product" disabled>
-            <option value="">Products load after connection</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <label for="movement-quantity">Quantity</label>
-          <input id="movement-quantity" type="number"
-                 min="0.001" step="0.001" placeholder="Enter quantity"
-                 disabled>
-        </div>
-
-        <div class="field">
-          <label for="movement-note">Note / reason</label>
-          <input id="movement-note" type="text"
-                 maxlength="500" placeholder="e.g. Supplier delivery"
-                 disabled>
-        </div>
-
-        <button class="primary" id="save-movement" disabled>
-          Save movement
-        </button>
-        <p class="message">
-          Saving is disabled until authentication and server validation
-          are connected. This prevents unverified stock changes.
-        </p>
-      </div>
-    </section>
-
-    <section class="page" id="page-history">
-      <div class="section-heading">
-        <h2>Movement history</h2>
-      </div>
-
-      <div class="empty">
-        <div class="empty-icon">🧾</div>
-        <h3>No history loaded yet</h3>
-        <p>Your recorded stock-in and stock-out transactions, dates,
-           quantities, and notes will appear here after the secure
-           backend connection is implemented.</p>
-      </div>
-    </section>
+    <footer>ZingStock · Secure inventory management</footer>
   </main>
 
-  <footer>ZingStock · Inventory Mini App</footer>
+  <script>
+    (() => {
+      "use strict";
 
-  <nav class="bottom-nav" aria-label="Main navigation">
-    <button class="nav-button active" data-page="inventory">
-      <span class="icon">▦</span>
-      <span>Inventory</span>
-    </button>
-    <button class="nav-button" data-page="movements">
-      <span class="icon">⇄</span>
-      <span>Stock movement</span>
-    </button>
-    <button class="nav-button" data-page="history">
-      <span class="icon">▤</span>
-      <span>History</span>
-    </button>
-  </nav>
-</div>
+      const API = "https://telegram-inventory-api.onrender.com";
+      const tg = window.Telegram && window.Telegram.WebApp;
+      let initData = "";
+      let currentUser = null;
+      let products = [];
+      let busy = false;
 
-<script>
-  const telegram = window.Telegram?.WebApp;
+      const $ = id => document.getElementById(id);
 
-  if (telegram) {
-    telegram.ready();
-    telegram.expand();
+      function setStatus(message, kind = "") {
+        const el = $("status");
+        el.textContent = message;
+        el.className = "status" + (kind ? " " + kind : "");
+        el.classList.remove("hidden");
+      }
 
-    const user = telegram.initDataUnsafe?.user;
-    if (user?.first_name) {
-      document.querySelector(".subtitle").textContent =
-        "Welcome, " + user.first_name;
-    }
-  }
+      function escapeHTML(value) {
+        return String(value ?? "").replace(/[&<>"']/g, char => ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;"
+        })[char]);
+      }
 
-  const titles = {
-    inventory: "Inventory overview",
-    movements: "Stock movement",
-    history: "Movement history"
-  };
+      function number(value) {
+        const n = Number(value);
+        return Number.isFinite(n)
+          ? n.toLocaleString(undefined, { maximumFractionDigits: 3 })
+          : "—";
+      }
 
-  function showPage(pageName) {
-    document.querySelectorAll(".page").forEach(section => {
-      section.classList.toggle(
-        "active",
-        section.id === "page-" + pageName
-      );
-    });
+      async function api(path, options = {}) {
+        const headers = {
+          "X-Telegram-Init-Data": initData,
+          ...(options.body ? { "Content-Type": "application/json" } : {}),
+          ...(options.headers || {})
+        };
 
-    document.querySelectorAll(".nav-button").forEach(button => {
-      button.classList.toggle(
-        "active",
-        button.dataset.page === pageName
-      );
-    });
+        let response;
+        try {
+          response = await fetch(API + path, {
+            ...options,
+            headers
+          });
+        } catch {
+          throw new Error(
+            "Cannot reach the inventory server. Check your connection and retry."
+          );
+        }
 
-    document.getElementById("page-title").textContent =
-      titles[pageName] || "ZingStock";
+        const data = await response.json().catch(() => ({}));
 
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
+        if (!response.ok) {
+          if (response.status === 401) {
+            throw new Error(
+              "Telegram login expired or is invalid. Close and reopen ZingStock from Telegram."
+            );
+          }
+          throw new Error(data.detail || `Request failed (${response.status}).`);
+        }
 
-  document.querySelectorAll(".nav-button").forEach(button => {
-    button.addEventListener("click", () => {
-      showPage(button.dataset.page);
-    });
-  });
+        return data;
+      }
 
-  document.querySelectorAll("[data-go]").forEach(button => {
-    button.addEventListener("click", () => {
-      showPage(button.dataset.go);
-    });
-  });
-</script>
+      function switchTab(name) {
+        document.querySelectorAll(".tab").forEach(button => {
+          button.classList.toggle("active", button.dataset.tab === name);
+        });
+
+        ["inventory", "movement", "history", "products"].forEach(tab => {
+          $(tab + "Panel").classList.toggle("hidden", tab !== name);
+        });
+
+        if (name === "history") loadHistory();
+        if (name === "inventory") loadProducts();
+      }
+
+      document.querySelectorAll(".tab").forEach(button => {
+        button.addEventListener("click", () => switchTab(button.dataset.tab));
+      });
+
+      function renderProducts() {
+        const body = $("productsBody");
+
+        $("productCount").textContent = products.length;
+        $("lowCount").textContent =
+          products.filter(p => p.low_stock === true).length;
+
+        if (!products.length) {
+          body.innerHTML =
+            '<tr><td colspan="5" class="empty">No products yet. Add your first product if your role permits.</td></tr>';
+        } else {
+          body.innerHTML = products.map(p => {
+            const low = p.low_stock === true;
+            return `<tr>
+              <td>${escapeHTML(p.name)}</td>
+              <td>${escapeHTML(p.sku)}</td>
+              <td><strong>${number(p.balance)}</strong> ${escapeHTML(p.unit)}</td>
+              <td>${number(p.min_stock)}</td>
+              <td><span class="pill ${low ? "low" : ""}">${low ? "Low stock" : "In stock"}</span></td>
+            </tr>`;
+          }).join("");
+        }
+
+        const select = $("movementProduct");
+        const previous = select.value;
+
+        select.innerHTML = products.map(p =>
+          `<option value="${escapeHTML(p.product_id)}">${escapeHTML(p.name)} — ${escapeHTML(p.sku)} (${escapeHTML(p.unit)})</option>`
+        ).join("");
+
+        if (products.some(p => p.product_id === previous)) {
+          select.value = previous;
+        }
+
+        if (!products.length) {
+          select.innerHTML = '<option value="">No active products</option>';
+        }
+      }
+
+      async function loadProducts() {
+        try {
+          const data = await api("/products");
+          products = data.items || [];
+          renderProducts();
+          return true;
+        } catch (error) {
+          setStatus(error.message, "error");
+          return false;
+        }
+      }
+
+      async function loadHistory() {
+        $("historyBody").innerHTML =
+          '<tr><td colspan="5" class="empty">Loading history…</td></tr>';
+
+        try {
+          const data = await api("/movements?limit=50");
+          const rows = data.items || [];
+
+          $("historyBody").innerHTML = rows.length ? rows.map(m => {
+            const incoming = m.movement_type === "stock_in";
+            const qty = Number(m.quantity_delta);
+            return `<tr>
+              <td>${escapeHTML(m.created_at ? new Date(m.created_at).toLocaleString() : "—")}</td>
+              <td>${escapeHTML(m.product_name)}</td>
+              <td><span class="pill ${incoming ? "" : "low"}">${incoming ? "Stock in" : "Stock out"}</span></td>
+              <td>${number(Math.abs(qty))} ${escapeHTML(m.unit)}</td>
+              <td>${escapeHTML(m.note || "—")}</td>
+            </tr>`;
+          }).join("") :
+            '<tr><td colspan="5" class="empty">No movements recorded yet.</td></tr>';
+        } catch (error) {
+          $("historyBody").innerHTML =
+            `<tr><td colspan="5" class="empty">${escapeHTML(error.message)}</td></tr>`;
+        }
+      }
+
+      $("refreshBtn").addEventListener("click", async () => {
+        $("refreshBtn").disabled = true;
+        await loadProducts();
+        $("refreshBtn").disabled = false;
+        setStatus("Inventory refreshed.", "success");
+      });
+
+      $("historyRefresh").addEventListener("click", loadHistory);
+
+      $("movementForm").addEventListener("submit", async event => {
+        event.preventDefault();
+        if (busy) return;
+
+        const productId = $("movementProduct").value;
+        const type = $("movementType").value;
+        const quantity = Number($("quantity").value);
+        const note = $("note").value.trim();
+
+        if (!productId) {
+          setStatus("Add an active product before recording a movement.", "error");
+          return;
+        }
+
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          setStatus("Enter a quantity greater than zero.", "error");
+          return;
+        }
+
+        const product = products.find(p => p.product_id === productId);
+        const action = type === "stock_in" ? "receive" : "issue";
+
+        if (!confirm(
+          `Confirm ${action} of ${number(quantity)} ${product?.unit || ""} for ${product?.name || "this product"}?`
+        )) return;
+
+        busy = true;
+        $("submitMovement").disabled = true;
+
+        try {
+          await api("/movements", {
+            method: "POST",
+            body: JSON.stringify({
+              product_id: productId,
+              movement_type: type,
+              quantity: String(quantity),
+              request_id: crypto.randomUUID(),
+              note: note || null
+            })
+          });
+
+          $("quantity").value = "";
+          $("note").value = "";
+          await loadProducts();
+          await loadHistory();
+          setStatus("Stock movement saved successfully.", "success");
+          switchTab("inventory");
+        } catch (error) {
+          setStatus(error.message, "error");
+        } finally {
+          busy = false;
+          $("submitMovement").disabled = false;
+        }
+      });
+
+      $("productForm").addEventListener("submit", async event => {
+        event.preventDefault();
+        if (busy) return;
+
+        const payload = {
+          sku: $("sku").value.trim(),
+          name: $("productName").value.trim(),
+          unit: $("unit").value.trim(),
+          min_stock: String($("minStock").value)
+        };
+
+        busy = true;
+        $("addProductBtn").disabled = true;
+
+        try {
+          await api("/products", {
+            method: "POST",
+            body: JSON.stringify(payload)
+          });
+
+          $("productForm").reset();
+          $("minStock").value = "0";
+          await loadProducts();
+          setStatus("Product added successfully.", "success");
+          switchTab("inventory");
+        } catch (error) {
+          setStatus(error.message, "error");
+        } finally {
+          busy = false;
+          $("addProductBtn").disabled = false;
+        }
+      });
+
+      async function start() {
+        if (!tg || !tg.initData) {
+          setStatus(
+            "Please open ZingStock using the button inside Telegram. Browser access is not authenticated.",
+            "error"
+          );
+          return;
+        }
+
+        tg.ready();
+        tg.expand();
+
+        initData = tg.initData;
+
+        try {
+          setStatus("Verifying your Telegram account…");
+
+          const auth = await api("/telegram-auth", {
+            method: "POST",
+            body: JSON.stringify({ init_data: initData })
+          });
+
+          currentUser = auth.user;
+          const name = currentUser.display_name || "User";
+
+          $("welcome").textContent = `Welcome, ${name}`;
+          $("roleValue").textContent = currentUser.role;
+          $("appContent").classList.remove("hidden");
+
+          const canManageProducts =
+            ["admin", "manager"].includes(currentUser.role);
+
+          $("productsTab").classList.toggle("hidden", !canManageProducts);
+
+          setStatus(
+            `Signed in as ${name}. Your access is approved.`,
+            "success"
+          );
+
+          await loadProducts();
+        } catch (error) {
+          setStatus(error.message, "error");
+        }
+      }
+
+      start();
+    })();
+  </script>
 </body>
 </html>
