@@ -33,7 +33,10 @@ def db_connection():
         raise
     except Exception as exc:
         # The detailed error stays in the server logs.
-        print(f"Database connection/operation error: {type(exc).__name__}")
+        print(
+    f"Database connection/operation error: "
+    f"{type(exc).__name__}: {exc}"
+)
         raise HTTPException(
             status_code=503,
             detail="Database operation failed. Check the server logs and connection settings.",
