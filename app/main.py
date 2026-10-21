@@ -1,3 +1,4 @@
+
 import hashlib
 import hmac
 import json
@@ -13,14 +14,25 @@ import psycopg
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 
 
-APP_NAME = os.getenv("APP_NAME", "Telegram Inventory")
+APP_NAME = os.getenv("APP_NAME", "ZingStock")
 DATABASE_URL = os.getenv("DATABASE_URL")
 INVENTORY_API_TOKEN = os.getenv("INVENTORY_API_TOKEN")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+FRONTEND_ORIGIN = "https://telegram-inventory-miniapp.onrender.com"
 
-app = FastAPI(title=APP_NAME, version="0.4.0")
+app = FastAPI(title=APP_NAME, version="0.5.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[FRONTEND_ORIGIN],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Telegram-Init-Data",
+                   "X-Inventory-Token"],
+)
 
 
 # ---------------------------------------------------------
@@ -32,7 +44,7 @@ def db_connection():
     if not DATABASE_URL:
         raise HTTPException(
             status_code=503,
-            detail="DATABASE_URL is not configured on the server.",
+            detail="Database is not configured.",
         )
 
     try:
@@ -73,33 +85,125 @@ def db_connection():
         print(f"Application error type: {type(exc).__name__}")
         raise HTTPException(
             status_code=503,
-            detail="Database operation failed. Check server logs.",
+            detail="Database operation failed.",
         ) from exc
 
 
 # ---------------------------------------------------------
-# EXISTING API TOKEN
-# Retained for current inventory API testing.
-# This is not a substitute for Telegram user authentication.
+# TELEGRAM INIT DATA VERIFICATION
 # ---------------------------------------------------------
 
-def require_api_token(x_inventory_token: str | None):
-    if not INVENTORY_API_TOKEN:
+def verify_telegram_init_data(init_data: str) -> dict:
+    if not TELEGRAM_BOT_TOKEN:
         raise HTTPException(
             status_code=503,
-            detail="API token is not configured on the server.",
+            detail="Telegram authentication is not configured.",
         )
 
-    if (
-        not x_inventory_token
-        or not hmac.compare_digest(
-            x_inventory_token,
-            INVENTORY_API_TOKEN,
+    try:
+        pairs = parse_qsl(
+            init_data,
+            keep_blank_values=True,
+            strict_parsing=True,
         )
-    ):
+
+        fields = dict(pairs)
+
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate fields")
+
+        received_hash = fields.pop("hash", None)
+
+        if not received_hash or "user" not in fields:
+            raise ValueError("Missing required fields")
+
+        data_check_string = "\n".join(
+            f"{key}={value}"
+            for key, value in sorted(fields.items())
+        )
+
+        secret_key = hmac.new(
+            b"WebAppData",
+            TELEGRAM_BOT_TOKEN.encode("utf-8"),
+            hashlib.sha256,
+        ).digest()
+
+        calculated_hash = hmac.new(
+            secret_key,
+            data_check_string.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+        if not hmac.compare_digest(
+            calculated_hash,
+            received_hash,
+        ):
+            raise ValueError("Invalid signature")
+
+        auth_date = int(fields["auth_date"])
+        now = int(time.time())
+
+        # Accept login data for at most one hour.
+        if auth_date > now + 60 or now - auth_date > 3600:
+            raise ValueError("Expired authentication data")
+
+        user = json.loads(fields["user"])
+
+        if (
+            not isinstance(user, dict)
+            or not isinstance(user.get("id"), int)
+            or isinstance(user.get("id"), bool)
+        ):
+            raise ValueError("Invalid Telegram user")
+
+        return user
+
+    except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(
             status_code=401,
-            detail="Invalid or missing API token.",
+            detail="Invalid or expired Telegram login. Reopen the app.",
+        ) from exc
+
+
+def require_telegram_user(
+    x_telegram_init_data: str | None,
+) -> dict:
+    if not x_telegram_init_data:
+        raise HTTPException(
+            status_code=401,
+            detail="Open ZingStock inside Telegram to sign in.",
+        )
+
+    telegram_user = verify_telegram_init_data(
+        x_telegram_init_data
+    )
+
+    with db_connection() as conn:
+        approved = conn.execute(
+            """
+            SELECT telegram_user_id, username, display_name,
+                   role, is_active
+            FROM public.approved_users
+            WHERE telegram_user_id = %s
+              AND is_active = TRUE
+            """,
+            (telegram_user["id"],),
+        ).fetchone()
+
+    if not approved:
+        raise HTTPException(
+            status_code=403,
+            detail="Your Telegram account is not approved for ZingStock.",
+        )
+
+    return approved
+
+
+def require_role(user: dict, *allowed_roles: str):
+    if user["role"] not in allowed_roles:
+        raise HTTPException(
+            status_code=403,
+            detail="Your role is not permitted to perform this action.",
         )
 
 
@@ -136,117 +240,7 @@ class TelegramAuthRequest(BaseModel):
 
 
 # ---------------------------------------------------------
-# TELEGRAM MINI APP AUTHENTICATION
-# Verifies Telegram's signed initData using the bot token.
-# ---------------------------------------------------------
-
-def verify_telegram_init_data(init_data: str) -> dict:
-    if not TELEGRAM_BOT_TOKEN:
-        raise HTTPException(
-            status_code=503,
-            detail="Telegram authentication is not configured.",
-        )
-
-    try:
-        pairs = parse_qsl(
-            init_data,
-            keep_blank_values=True,
-            strict_parsing=True,
-        )
-
-        # Reject duplicate fields to avoid ambiguous validation.
-        if len(dict(pairs)) != len(pairs):
-            raise ValueError("Duplicate fields")
-
-        fields = dict(pairs)
-        received_hash = fields.pop("hash", None)
-
-        if not received_hash or "user" not in fields:
-            raise ValueError("Missing required fields")
-
-        data_check_string = "\n".join(
-            f"{key}={value}"
-            for key, value in sorted(fields.items())
-        )
-
-        # Telegram Web App signature verification.
-        secret_key = hmac.new(
-            b"WebAppData",
-            TELEGRAM_BOT_TOKEN.encode("utf-8"),
-            hashlib.sha256,
-        ).digest()
-
-        calculated_hash = hmac.new(
-            secret_key,
-            data_check_string.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-
-        if not hmac.compare_digest(
-            calculated_hash,
-            received_hash,
-        ):
-            raise ValueError("Invalid signature")
-
-        auth_date = int(fields["auth_date"])
-        now = int(time.time())
-
-        # Reject future timestamps and data older than 24 hours.
-        if auth_date > now + 60 or now - auth_date > 86400:
-            raise ValueError("Expired authentication data")
-
-        user = json.loads(fields["user"])
-
-        if (
-            not isinstance(user, dict)
-            or not isinstance(user.get("id"), int)
-            or isinstance(user.get("id"), bool)
-        ):
-            raise ValueError("Invalid Telegram user")
-
-        return user
-
-    except HTTPException:
-        raise
-
-    except (ValueError, TypeError, KeyError) as exc:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired Telegram authentication data.",
-        ) from exc
-
-
-@app.post("/telegram-auth")
-def telegram_auth(request: TelegramAuthRequest):
-    # Never trust a Telegram ID sent separately by the browser.
-    telegram_user = verify_telegram_init_data(request.init_data)
-    telegram_id = telegram_user["id"]
-
-    with db_connection() as conn:
-        approved_user = conn.execute(
-            """
-            SELECT telegram_user_id, username, display_name, role
-            FROM public.approved_users
-            WHERE telegram_user_id = %s
-              AND is_active = TRUE
-            """,
-            (telegram_id,),
-        ).fetchone()
-
-    if not approved_user:
-        raise HTTPException(
-            status_code=403,
-            detail="Your Telegram account is not approved for ZingStock.",
-        )
-
-    return {
-        "authenticated": True,
-        "user": approved_user,
-    }
-
-
-# ---------------------------------------------------------
-# BASIC HEALTH ENDPOINTS
+# HEALTH
 # ---------------------------------------------------------
 
 @app.get("/")
@@ -271,42 +265,39 @@ def db_health():
     with db_connection() as conn:
         conn.execute("SELECT 1").fetchone()
 
-    return {
-        "status": "ok",
-        "database_connected": True,
-    }
+    return {"status": "ok", "database_connected": True}
 
 
 # ---------------------------------------------------------
-# DATABASE SCHEMA CHECK
+# AUTHENTICATION
 # ---------------------------------------------------------
 
-@app.get("/schema-check")
-def schema_check(
-    x_inventory_token: str | None = Header(
-        default=None,
-        alias="X-Inventory-Token",
-    ),
-):
-    require_api_token(x_inventory_token)
+@app.post("/telegram-auth")
+def telegram_auth(request: TelegramAuthRequest):
+    telegram_user = verify_telegram_init_data(request.init_data)
 
     with db_connection() as conn:
-        rows = conn.execute(
+        approved = conn.execute(
             """
-            SELECT table_name, column_name, data_type, is_nullable
-            FROM information_schema.columns
-            WHERE table_schema = 'public'
-              AND table_name IN (
-                  'products',
-                  'approved_users',
-                  'stock_movements',
-                  'inventory_balances'
-              )
-            ORDER BY table_name, ordinal_position
-            """
-        ).fetchall()
+            SELECT telegram_user_id, username, display_name,
+                   role, is_active
+            FROM public.approved_users
+            WHERE telegram_user_id = %s
+              AND is_active = TRUE
+            """,
+            (telegram_user["id"],),
+        ).fetchone()
 
-    return {"columns": rows}
+    if not approved:
+        raise HTTPException(
+            status_code=403,
+            detail="Your Telegram account is not approved for ZingStock.",
+        )
+
+    return {
+        "authenticated": True,
+        "user": approved,
+    }
 
 
 # ---------------------------------------------------------
@@ -316,12 +307,12 @@ def schema_check(
 @app.get("/products")
 def list_products(
     active_only: bool = True,
-    x_inventory_token: str | None = Header(
+    x_telegram_init_data: str | None = Header(
         default=None,
-        alias="X-Inventory-Token",
+        alias="X-Telegram-Init-Data",
     ),
 ):
-    require_api_token(x_inventory_token)
+    require_telegram_user(x_telegram_init_data)
 
     with db_connection() as conn:
         rows = conn.execute(
@@ -341,12 +332,13 @@ def list_products(
 @app.post("/products", status_code=201)
 def create_product(
     product: ProductCreate,
-    x_inventory_token: str | None = Header(
+    x_telegram_init_data: str | None = Header(
         default=None,
-        alias="X-Inventory-Token",
+        alias="X-Telegram-Init-Data",
     ),
 ):
-    require_api_token(x_inventory_token)
+    user = require_telegram_user(x_telegram_init_data)
+    require_role(user, "admin", "manager")
 
     sku = product.sku.strip().upper()
     name = product.name.strip()
@@ -361,8 +353,7 @@ def create_product(
     with db_connection() as conn:
         existing = conn.execute(
             """
-            SELECT id
-            FROM public.products
+            SELECT id FROM public.products
             WHERE UPPER(sku) = %s
             """,
             (sku,),
@@ -396,23 +387,22 @@ def create_product(
 @app.post("/movements")
 def create_stock_movement(
     movement: StockMovementCreate,
-    x_inventory_token: str | None = Header(
+    x_telegram_init_data: str | None = Header(
         default=None,
-        alias="X-Inventory-Token",
+        alias="X-Telegram-Init-Data",
     ),
 ):
-    require_api_token(x_inventory_token)
+    user = require_telegram_user(x_telegram_init_data)
+    require_role(user, "admin", "manager", "operator")
 
     quantity_delta = (
         movement.quantity
         if movement.movement_type == "stock_in"
         else -movement.quantity
     )
-
     note = movement.note.strip() if movement.note else None
 
     with db_connection() as conn:
-        # Serialize retries using the same request ID.
         conn.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
             (str(movement.request_id),),
@@ -421,7 +411,7 @@ def create_stock_movement(
         existing = conn.execute(
             """
             SELECT id, product_id, movement_type, quantity_delta,
-                   note, request_id, created_at
+                   note, request_id, actor_telegram_id, created_at
             FROM public.stock_movements
             WHERE request_id = %s
             """,
@@ -439,10 +429,7 @@ def create_stock_movement(
             if not same_request:
                 raise HTTPException(
                     status_code=409,
-                    detail=(
-                        "This request ID was already used "
-                        "for a different movement."
-                    ),
+                    detail="This request ID was already used for a different movement.",
                 )
 
             return {
@@ -453,10 +440,8 @@ def create_stock_movement(
 
         product = conn.execute(
             """
-            SELECT id
-            FROM public.products
-            WHERE id = %s
-              AND is_active = TRUE
+            SELECT id FROM public.products
+            WHERE id = %s AND is_active = TRUE
             """,
             (movement.product_id,),
         ).fetchone()
@@ -470,15 +455,13 @@ def create_stock_movement(
         row = conn.execute(
             """
             INSERT INTO public.stock_movements (
-                product_id,
-                movement_type,
-                quantity_delta,
-                note,
-                request_id
+                product_id, movement_type, quantity_delta,
+                note, request_id, actor_telegram_id
             )
-            VALUES (%s, %s, %s, %s, %s)
-            RETURNING id, product_id, movement_type, quantity_delta,
-                      note, request_id, created_at
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING id, product_id, movement_type,
+                      quantity_delta, note, request_id,
+                      actor_telegram_id, created_at
             """,
             (
                 movement.product_id,
@@ -486,6 +469,7 @@ def create_stock_movement(
                 quantity_delta,
                 note,
                 movement.request_id,
+                user["telegram_user_id"],
             ),
         ).fetchone()
 
@@ -504,12 +488,12 @@ def create_stock_movement(
 def list_movements(
     limit: int = Query(default=50, ge=1, le=200),
     product_id: UUID | None = None,
-    x_inventory_token: str | None = Header(
+    x_telegram_init_data: str | None = Header(
         default=None,
-        alias="X-Inventory-Token",
+        alias="X-Telegram-Init-Data",
     ),
 ):
-    require_api_token(x_inventory_token)
+    require_telegram_user(x_telegram_init_data)
 
     with db_connection() as conn:
         rows = conn.execute(
@@ -517,7 +501,7 @@ def list_movements(
             SELECT m.id, m.product_id, p.sku,
                    p.name AS product_name, p.unit,
                    m.movement_type, m.quantity_delta, m.note,
-                   m.request_id, m.created_at
+                   m.request_id, m.actor_telegram_id, m.created_at
             FROM public.stock_movements AS m
             JOIN public.products AS p
               ON p.id = m.product_id
@@ -529,3 +513,54 @@ def list_movements(
         ).fetchall()
 
     return {"items": rows}
+
+
+# ---------------------------------------------------------
+# LEGACY TOKEN-ONLY DIAGNOSTIC
+# Kept temporarily for schema inspection, not used by frontend.
+# ---------------------------------------------------------
+
+def require_api_token(x_inventory_token: str | None):
+    if not INVENTORY_API_TOKEN:
+        raise HTTPException(
+            status_code=503,
+            detail="API token is not configured.",
+        )
+
+    if (
+        not x_inventory_token
+        or not hmac.compare_digest(
+            x_inventory_token,
+            INVENTORY_API_TOKEN,
+        )
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing API token.",
+        )
+
+
+@app.get("/schema-check")
+def schema_check(
+    x_inventory_token: str | None = Header(
+        default=None,
+        alias="X-Inventory-Token",
+    ),
+):
+    require_api_token(x_inventory_token)
+
+    with db_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT table_name, column_name, data_type, is_nullable
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name IN (
+                  'products', 'approved_users',
+                  'stock_movements', 'inventory_balances'
+              )
+            ORDER BY table_name, ordinal_position
+            """
+        ).fetchall()
+
+    return {"columns": rows}
