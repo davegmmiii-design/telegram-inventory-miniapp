@@ -1,0 +1,486 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#123b2b">
+  <title>ZingStock Inventory</title>
+
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <style>
+    :root {
+      color-scheme: light;
+      --green: #123b2b;
+      --green-light: #e8f2eb;
+      --orange: #f2a65a;
+      --background: #f5f7f5;
+      --surface: #ffffff;
+      --text: #1c2922;
+      --muted: #718077;
+      --border: #e4eae5;
+      --danger: #b93838;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                   Roboto, Arial, sans-serif;
+      font-size: 15px;
+    }
+
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+
+    .app {
+      max-width: 760px;
+      min-height: 100vh;
+      margin: auto;
+      padding-bottom: 92px;
+    }
+
+    .header {
+      padding: 24px 20px 26px;
+      color: white;
+      background: var(--green);
+      border-radius: 0 0 24px 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      background: var(--orange);
+      color: var(--green);
+      font-size: 25px;
+      font-weight: 800;
+    }
+
+    h1 { margin: 0; font-size: 21px; }
+    .subtitle { margin-top: 5px; color: #d1e0d6; font-size: 13px; }
+
+    .header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 25px;
+    }
+
+    .eyebrow {
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      font-weight: 700;
+    }
+
+    .header .eyebrow { color: #c8d9ce; }
+    .header h2 { margin: 6px 0 0; font-size: 23px; }
+
+    .status {
+      padding: 8px 11px;
+      border: 1px solid #456655;
+      border-radius: 20px;
+      color: #e0f2e5;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    main { padding: 20px; }
+
+    .notice {
+      padding: 13px 14px;
+      margin-bottom: 18px;
+      border: 1px solid #f0d6ae;
+      border-radius: 12px;
+      background: #fff7e9;
+      color: #78511c;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .section-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin: 24px 0 14px;
+    }
+
+    .section-heading h2 { margin: 0; font-size: 18px; }
+
+    .muted { color: var(--muted); font-size: 13px; }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .stat, .panel {
+      padding: 17px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+    }
+
+    .stat-value {
+      margin-top: 10px;
+      font-size: 27px;
+      font-weight: 750;
+      color: var(--green);
+    }
+
+    .stat-label { color: var(--muted); font-size: 13px; }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .primary, .secondary {
+      width: 100%;
+      padding: 13px 14px;
+      border-radius: 12px;
+      border: 0;
+      font-weight: 650;
+    }
+
+    .primary { background: var(--green); color: white; }
+    .secondary {
+      color: var(--green);
+      background: var(--green-light);
+      border: 1px solid #d5e6d9;
+    }
+
+    .primary:disabled, .secondary:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    .search {
+      width: 100%;
+      padding: 13px 14px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: white;
+      outline-color: var(--green);
+    }
+
+    .empty {
+      padding: 28px 18px;
+      text-align: center;
+      border: 1px dashed #cbd7ce;
+      border-radius: 16px;
+      background: white;
+    }
+
+    .empty-icon { font-size: 34px; }
+    .empty h3 { margin: 12px 0 7px; font-size: 16px; }
+    .empty p {
+      max-width: 320px;
+      margin: 0 auto;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .page { display: none; }
+    .page.active { display: block; }
+
+    .field { margin-bottom: 15px; }
+    .field label {
+      display: block;
+      margin-bottom: 7px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    .field input, .field select {
+      width: 100%;
+      min-height: 45px;
+      padding: 11px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: white;
+    }
+
+    .bottom-nav {
+      position: fixed;
+      z-index: 10;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      width: 100%;
+      max-width: 760px;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      background: white;
+      border-top: 1px solid var(--border);
+    }
+
+    .nav-button {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 7px 4px;
+      color: var(--muted);
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      font-size: 11px;
+    }
+
+    .nav-button .icon { font-size: 20px; }
+    .nav-button.active {
+      background: var(--green-light);
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    .message {
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    footer {
+      padding: 0 20px 24px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 11px;
+    }
+
+    @media (min-width: 600px) {
+      main { padding: 24px; }
+      .header { padding: 28px 24px; }
+      .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+
+<body>
+<div class="app">
+  <header class="header">
+    <div class="brand">
+      <div class="brand-icon">Z</div>
+      <div>
+        <h1>ZingStock</h1>
+        <div class="subtitle">Inventory management</div>
+      </div>
+    </div>
+
+    <div class="header-row">
+      <div>
+        <div class="eyebrow">Your workspace</div>
+        <h2 id="page-title">Inventory overview</h2>
+      </div>
+      <div class="status" id="connection-status">Setup pending</div>
+    </div>
+  </header>
+
+  <main>
+    <div class="notice" id="setup-notice">
+      <strong>Initial setup</strong><br>
+      The interface is ready for development. Live inventory data and
+      user authentication will be connected in the next setup steps.
+    </div>
+
+    <section class="page active" id="page-inventory">
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-label">Products</div>
+          <div class="stat-value" id="product-count">—</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Low stock</div>
+          <div class="stat-value" id="low-stock-count">—</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Stock in today</div>
+          <div class="stat-value">—</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Stock out today</div>
+          <div class="stat-value">—</div>
+        </div>
+      </div>
+
+      <div class="section-heading">
+        <h2>Quick actions</h2>
+      </div>
+
+      <div class="actions">
+        <button class="primary" data-go="movements">＋ Stock in</button>
+        <button class="secondary" data-go="movements">− Stock out</button>
+      </div>
+
+      <div class="section-heading">
+        <h2>Products</h2>
+        <span class="muted">Live data pending</span>
+      </div>
+
+      <input class="search" id="product-search"
+             type="search" placeholder="Search products…"
+             aria-label="Search products" disabled>
+
+      <div class="empty">
+        <div class="empty-icon">📦</div>
+        <h3>Inventory will appear here</h3>
+        <p>Once secure API authentication is connected, your products,
+           balances, units, and low-stock warnings will appear here.</p>
+      </div>
+    </section>
+
+    <section class="page" id="page-movements">
+      <div class="section-heading">
+        <h2>Stock movement</h2>
+      </div>
+
+      <div class="panel">
+        <div class="field">
+          <label for="movement-type">Movement type</label>
+          <select id="movement-type">
+            <option value="stock_in">Stock in — receive items</option>
+            <option value="stock_out">Stock out — issue items</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="movement-product">Product</label>
+          <select id="movement-product" disabled>
+            <option value="">Products load after connection</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="movement-quantity">Quantity</label>
+          <input id="movement-quantity" type="number"
+                 min="0.001" step="0.001" placeholder="Enter quantity"
+                 disabled>
+        </div>
+
+        <div class="field">
+          <label for="movement-note">Note / reason</label>
+          <input id="movement-note" type="text"
+                 maxlength="500" placeholder="e.g. Supplier delivery"
+                 disabled>
+        </div>
+
+        <button class="primary" id="save-movement" disabled>
+          Save movement
+        </button>
+        <p class="message">
+          Saving is disabled until authentication and server validation
+          are connected. This prevents unverified stock changes.
+        </p>
+      </div>
+    </section>
+
+    <section class="page" id="page-history">
+      <div class="section-heading">
+        <h2>Movement history</h2>
+      </div>
+
+      <div class="empty">
+        <div class="empty-icon">🧾</div>
+        <h3>No history loaded yet</h3>
+        <p>Your recorded stock-in and stock-out transactions, dates,
+           quantities, and notes will appear here after the secure
+           backend connection is implemented.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>ZingStock · Inventory Mini App</footer>
+
+  <nav class="bottom-nav" aria-label="Main navigation">
+    <button class="nav-button active" data-page="inventory">
+      <span class="icon">▦</span>
+      <span>Inventory</span>
+    </button>
+    <button class="nav-button" data-page="movements">
+      <span class="icon">⇄</span>
+      <span>Stock movement</span>
+    </button>
+    <button class="nav-button" data-page="history">
+      <span class="icon">▤</span>
+      <span>History</span>
+    </button>
+  </nav>
+</div>
+
+<script>
+  const telegram = window.Telegram?.WebApp;
+
+  if (telegram) {
+    telegram.ready();
+    telegram.expand();
+
+    const user = telegram.initDataUnsafe?.user;
+    if (user?.first_name) {
+      document.querySelector(".subtitle").textContent =
+        "Welcome, " + user.first_name;
+    }
+  }
+
+  const titles = {
+    inventory: "Inventory overview",
+    movements: "Stock movement",
+    history: "Movement history"
+  };
+
+  function showPage(pageName) {
+    document.querySelectorAll(".page").forEach(section => {
+      section.classList.toggle(
+        "active",
+        section.id === "page-" + pageName
+      );
+    });
+
+    document.querySelectorAll(".nav-button").forEach(button => {
+      button.classList.toggle(
+        "active",
+        button.dataset.page === pageName
+      );
+    });
+
+    document.getElementById("page-title").textContent =
+      titles[pageName] || "ZingStock";
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  document.querySelectorAll(".nav-button").forEach(button => {
+    button.addEventListener("click", () => {
+      showPage(button.dataset.page);
+    });
+  });
+
+  document.querySelectorAll("[data-go]").forEach(button => {
+    button.addEventListener("click", () => {
+      showPage(button.dataset.go);
+    });
+  });
+</script>
+</body>
+</html>
