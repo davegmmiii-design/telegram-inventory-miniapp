@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: telegram-inventory-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_NAME
+        value: Telegram Inventory
+      - key: DATABASE_URL
+        sync: false
