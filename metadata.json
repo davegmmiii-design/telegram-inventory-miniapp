@@ -1,0 +1,8 @@
+{
+  "name": "ZingStock Inventory",
+  "description": "Secure Telegram Mini App for real-time inventory management, stock in/out tracking, balances, and role-based product control.",
+  "permissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
