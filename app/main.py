@@ -1,5 +1,6 @@
-
-import hashlib
+from pathlib import Path
+p = Path("/mnt/data/zingstock_main_milestone7.py")
+code = r'''import hashlib
 import hmac
 import json
 import os
@@ -23,13 +24,13 @@ INVENTORY_API_TOKEN = os.getenv("INVENTORY_API_TOKEN")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 FRONTEND_ORIGIN = "https://telegram-inventory-miniapp.onrender.com"
 
-app = FastAPI(title=APP_NAME, version="0.5.0")
+app = FastAPI(title=APP_NAME, version="0.6.0")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[FRONTEND_ORIGIN],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Content-Type", "X-Telegram-Init-Data",
                    "X-Inventory-Token"],
 )
@@ -223,6 +224,19 @@ class ProductCreate(BaseModel):
     )
 
 
+class ProductUpdate(BaseModel):
+    sku: str | None = Field(default=None, min_length=1, max_length=60)
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    unit: str | None = Field(default=None, min_length=1, max_length=30)
+    min_stock: Decimal | None = Field(
+        default=None,
+        ge=0,
+        max_digits=14,
+        decimal_places=3,
+    )
+    is_active: bool | None = None
+
+
 class StockMovementCreate(BaseModel):
     product_id: UUID
     movement_type: Literal["stock_in", "stock_out"]
@@ -378,6 +392,101 @@ def create_product(
         ).fetchone()
 
     return {"item": row}
+
+
+@app.patch("/products/{product_id}")
+def update_product(
+    product_id: UUID,
+    update: ProductUpdate,
+    x_telegram_init_data: str | None = Header(
+        default=None,
+        alias="X-Telegram-Init-Data",
+    ),
+):
+    user = require_telegram_user(x_telegram_init_data)
+    require_role(user, "admin", "manager")
+
+    changes = update.model_dump(exclude_unset=True)
+
+    if not changes:
+        raise HTTPException(
+            status_code=400,
+            detail="No product fields provided.",
+        )
+
+    if any(value is None for value in changes.values()):
+        raise HTTPException(
+            status_code=400,
+            detail="Product fields cannot be null.",
+        )
+
+    for field in ("sku", "name", "unit"):
+        if field in changes:
+            changes[field] = changes[field].strip()
+            if not changes[field]:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"{field} cannot be blank.",
+                )
+
+    if "sku" in changes:
+        changes["sku"] = changes["sku"].upper()
+
+    allowed_fields = {"sku", "name", "unit", "min_stock", "is_active"}
+    if not set(changes).issubset(allowed_fields):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid product fields.",
+        )
+
+    # Field names are selected only from this fixed allowlist.
+    with db_connection() as conn:
+        existing_product = conn.execute(
+            "SELECT id FROM public.products WHERE id = %s FOR UPDATE",
+            (product_id,),
+        ).fetchone()
+
+        if existing_product is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Product not found.",
+            )
+
+        if "sku" in changes:
+            duplicate = conn.execute(
+                """
+                SELECT id
+                FROM public.products
+                WHERE UPPER(sku) = %s
+                  AND id <> %s
+                LIMIT 1
+                """,
+                (changes["sku"], product_id),
+            ).fetchone()
+
+            if duplicate:
+                raise HTTPException(
+                    status_code=409,
+                    detail="A product with this SKU already exists.",
+                )
+
+        set_clause = ", ".join(
+            f"{field} = %s" for field in changes
+        )
+        values = list(changes.values()) + [product_id]
+
+        row = conn.execute(
+            f"""
+            UPDATE public.products
+            SET {set_clause}
+            WHERE id = %s
+            RETURNING id, sku, name, unit, min_stock,
+                      is_active, created_at
+            """,
+            values,
+        ).fetchone()
+
+    return {"status": "ok", "product": row}
 
 
 # ---------------------------------------------------------
@@ -564,3 +673,6 @@ def schema_check(
         ).fetchall()
 
     return {"columns": rows}
+'''
+p.write_text(code)
+print("saved", p, "bytes", p.stat().st_size, "lines", len(code.splitlines()))
