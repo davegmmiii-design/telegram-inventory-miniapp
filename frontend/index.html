@@ -182,6 +182,20 @@
     .pending-box p { margin: 7px 0; line-height: 1.5; }
     .pending-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
+    .inventory-tools {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(190px, 1fr);
+      gap: 0 12px;
+      align-items: end;
+    }
+    .inventory-tools .field { margin-bottom: 8px; }
+    .search-field { min-width: 0; }
+    .filter-field { min-width: 0; }
+    .action-buttons { display: flex; gap: 6px; align-items: center; }
+    .action-buttons .btn { padding: 7px 9px; font-size: 12px; }
+    .btn-danger { background: #fff0ed; color: #9f2419; }
+    .pill.inactive { background: #edf0ee; color: #59665f; }
+
     .table-wrap { width: 100%; overflow-x: auto; }
 
     table {
@@ -221,6 +235,7 @@
       .stat-value { font-size: 22px; }
       .stat-label { font-size: 11px; }
       .grid { grid-template-columns: 1fr; }
+      .inventory-tools { grid-template-columns: 1fr; }
       .topbar { padding: 18px 14px 23px; }
       .brand h1 { font-size: 21px; }
     }
@@ -261,7 +276,7 @@
         <button class="tab active" data-tab="inventory">Inventory</button>
         <button class="tab" data-tab="movement">Stock movement</button>
         <button class="tab" data-tab="history">History</button>
-        <button class="tab hidden" id="productsTab" data-tab="products">Add product</button>
+        <button class="tab hidden" id="productsTab" data-tab="products">Manage products</button>
       </nav>
 
       <section class="panel" id="inventoryPanel">
@@ -273,16 +288,32 @@
           <button class="btn btn-secondary" id="refreshBtn">Refresh</button>
         </div>
 
+        <div class="inventory-tools">
+          <div class="field search-field">
+            <label for="productSearch">Search products</label>
+            <input id="productSearch" type="search" placeholder="Search by product name or SKU…" autocomplete="off">
+          </div>
+          <div class="field filter-field">
+            <label for="productFilter">Show</label>
+            <select id="productFilter">
+              <option value="active">Active products</option>
+              <option value="low">Low stock only</option>
+              <option value="all">All products, including inactive</option>
+              <option value="inactive">Inactive products only</option>
+            </select>
+          </div>
+        </div>
+        <p class="hint" id="inventoryResultCount" aria-live="polite"></p>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Product</th><th>SKU</th><th>Balance</th>
-                <th>Minimum</th><th>Status</th>
+                <th>Minimum</th><th>Status</th><th id="productActionsHeader" class="hidden">Actions</th>
               </tr>
             </thead>
             <tbody id="productsBody">
-              <tr><td colspan="5" class="empty">Loading inventory…</td></tr>
+              <tr><td colspan="6" class="empty">Loading inventory…</td></tr>
             </tbody>
           </table>
         </div>
@@ -393,6 +424,40 @@
           </button>
         </form>
       </section>
+
+      <section class="panel hidden" id="editProductPanel">
+        <div class="toolbar">
+          <div>
+            <h2 id="editProductHeading">Edit product</h2>
+            <p class="subtext">Changes to product details do not change stock or movement history.</p>
+          </div>
+          <button class="btn btn-secondary" id="cancelEditProduct" type="button">Cancel</button>
+        </div>
+        <form id="editProductForm">
+          <input id="editProductId" type="hidden">
+          <div class="grid">
+            <div class="field">
+              <label for="editSku">SKU / item code</label>
+              <input id="editSku" maxlength="60" required>
+            </div>
+            <div class="field">
+              <label for="editProductName">Product name</label>
+              <input id="editProductName" maxlength="160" required>
+            </div>
+          </div>
+          <div class="grid">
+            <div class="field">
+              <label for="editUnit">Unit of measure</label>
+              <input id="editUnit" maxlength="30" required>
+            </div>
+            <div class="field">
+              <label for="editMinStock">Minimum stock level</label>
+              <input id="editMinStock" type="number" min="0" step="0.001" required>
+            </div>
+          </div>
+          <button class="btn btn-primary" id="saveProductChanges" type="submit">Save changes</button>
+        </form>
+      </section>
     </section>
 
     <footer>ZingStock · Secure inventory management</footer>
@@ -408,6 +473,7 @@
       let initData = "";
       let currentUser = null;
       let products = [];
+      let allProducts = [];
       let busy = false;
 
       // Movement retry-safety state.
@@ -624,6 +690,7 @@
       }
 
       function switchTab(name) {
+        $("editProductPanel").classList.add("hidden");
         document.querySelectorAll(".tab").forEach(button => {
           button.classList.toggle("active", button.dataset.tab === name);
         });
@@ -643,49 +710,64 @@
 
       function renderProducts() {
         const body = $("productsBody");
+        const activeProducts = allProducts.filter(p => p.is_active === true);
+        $("productCount").textContent = activeProducts.length;
+        $("lowCount").textContent = activeProducts.filter(p => p.low_stock === true).length;
 
-        $("productCount").textContent = products.length;
-        $("lowCount").textContent =
-          products.filter(p => p.low_stock === true).length;
+        const query = $("productSearch").value.trim().toLocaleLowerCase();
+        const filter = $("productFilter").value;
+        let visible = allProducts.filter(p => {
+          const matchesQuery = !query ||
+            String(p.name || "").toLocaleLowerCase().includes(query) ||
+            String(p.sku || "").toLocaleLowerCase().includes(query);
+          if (!matchesQuery) return false;
+          if (filter === "active") return p.is_active === true;
+          if (filter === "inactive") return p.is_active !== true;
+          if (filter === "low") return p.is_active === true && p.low_stock === true;
+          return true;
+        });
 
-        if (!products.length) {
-          body.innerHTML =
-            '<tr><td colspan="5" class="empty">No products yet. Add your first product if your role permits.</td></tr>';
+        $("productActionsHeader").classList.toggle("hidden", !["admin", "manager"].includes(currentUser?.role));
+        $("inventoryResultCount").textContent = `${visible.length} of ${allProducts.length} products shown`;
+
+        if (!visible.length) {
+          body.innerHTML = '<tr><td colspan="6" class="empty">No products match this search or filter.</td></tr>';
         } else {
-          body.innerHTML = products.map(p => {
-            const low = p.low_stock === true;
+          const canManage = ["admin", "manager"].includes(currentUser?.role);
+          body.innerHTML = visible.map(p => {
+            const low = p.is_active === true && p.low_stock === true;
+            const status = p.is_active !== true
+              ? '<span class="pill inactive">Inactive</span>'
+              : low ? '<span class="pill low">Low stock</span>' : '<span class="pill">In stock</span>';
+            const actions = canManage
+              ? `<td><div class="action-buttons"><button class="btn btn-secondary" type="button" data-product-edit="${escapeHTML(p.product_id)}">Edit</button><button class="btn ${p.is_active ? 'btn-danger' : 'btn-secondary'}" type="button" data-product-toggle="${escapeHTML(p.product_id)}" data-active="${p.is_active ? 'true' : 'false'}">${p.is_active ? 'Deactivate' : 'Activate'}</button></div></td>`
+              : '';
             return `<tr>
               <td>${escapeHTML(p.name)}</td>
               <td>${escapeHTML(p.sku)}</td>
               <td><strong>${number(p.balance)}</strong> ${escapeHTML(p.unit)}</td>
               <td>${number(p.min_stock)}</td>
-              <td><span class="pill ${low ? "low" : ""}">${low ? "Low stock" : "In stock"}</span></td>
+              <td>${status}</td>${actions}
             </tr>`;
           }).join("");
         }
 
         const select = $("movementProduct");
         const previous = select.value;
-
-        select.innerHTML = products.map(p =>
+        select.innerHTML = activeProducts.map(p =>
           `<option value="${escapeHTML(p.product_id)}">${escapeHTML(p.name)} — ${escapeHTML(p.sku)} (${escapeHTML(p.unit)})</option>`
         ).join("");
-
-        if (products.some(p => p.product_id === previous)) {
-          select.value = previous;
-        }
-
-        if (!products.length) {
-          select.innerHTML = '<option value="">No active products</option>';
-        }
+        if (activeProducts.some(p => p.product_id === previous)) select.value = previous;
+        if (!activeProducts.length) select.innerHTML = '<option value="">No active products</option>';
 
         renderPendingMovement();
       }
 
       async function loadProducts() {
         try {
-          const data = await api("/products");
-          products = data.items || [];
+          const data = await api("/products?active_only=false");
+          allProducts = data.items || [];
+          products = allProducts.filter(p => p.is_active === true);
           renderProducts();
           return true;
         } catch (error) {
@@ -693,6 +775,100 @@
           return false;
         }
       }
+
+      function openEditProduct(productId) {
+        if (!["admin", "manager"].includes(currentUser?.role)) return;
+        const product = allProducts.find(p => p.product_id === productId);
+        if (!product) {
+          setStatus("Product not found. Refresh inventory and try again.", "error");
+          return;
+        }
+        $("editProductId").value = product.product_id;
+        $("editSku").value = product.sku || "";
+        $("editProductName").value = product.name || "";
+        $("editUnit").value = product.unit || "";
+        $("editMinStock").value = String(product.min_stock ?? 0);
+        $("editProductHeading").textContent = `Edit product: ${product.name}`;
+        $("editProductPanel").classList.remove("hidden");
+        $("editProductPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      async function toggleProductActive(productId, currentlyActive) {
+        if (!["admin", "manager"].includes(currentUser?.role) || busy) return;
+        const product = allProducts.find(p => p.product_id === productId);
+        if (!product) return;
+        const action = currentlyActive ? "deactivate" : "activate";
+        const message = currentlyActive
+          ? `Deactivate ${product.name}? Its stock and movement history will be preserved. It will no longer be selectable for new movements.`
+          : `Activate ${product.name}? Its existing stock balance and history will be preserved.`;
+        if (!confirm(message)) return;
+
+        busy = true;
+        try {
+          await api(`/products/${encodeURIComponent(productId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ is_active: !currentlyActive })
+          });
+          await loadProducts();
+          setStatus(`Product ${action}d successfully. Stock balances and history were not changed.`, "success");
+        } catch (error) {
+          setStatus(error.message, "error");
+        } finally {
+          busy = false;
+          renderPendingMovement();
+        }
+      }
+
+      $("productsBody").addEventListener("click", event => {
+        const editButton = event.target.closest("[data-product-edit]");
+        const toggleButton = event.target.closest("[data-product-toggle]");
+        if (editButton) openEditProduct(editButton.dataset.productEdit);
+        if (toggleButton) toggleProductActive(
+          toggleButton.dataset.productToggle,
+          toggleButton.dataset.active === "true"
+        );
+      });
+
+      $("productSearch").addEventListener("input", renderProducts);
+      $("productFilter").addEventListener("change", renderProducts);
+      $("cancelEditProduct").addEventListener("click", () => {
+        $("editProductPanel").classList.add("hidden");
+        $("editProductForm").reset();
+      });
+
+      $("editProductForm").addEventListener("submit", async event => {
+        event.preventDefault();
+        if (busy || !["admin", "manager"].includes(currentUser?.role)) return;
+        const productId = $("editProductId").value;
+        const payload = {
+          sku: $("editSku").value.trim(),
+          name: $("editProductName").value.trim(),
+          unit: $("editUnit").value.trim(),
+          min_stock: String($("editMinStock").value)
+        };
+        if (!payload.sku || !payload.name || !payload.unit || !Number.isFinite(Number(payload.min_stock)) || Number(payload.min_stock) < 0) {
+          setStatus("Enter a valid SKU, product name, unit, and non-negative minimum stock level.", "error");
+          return;
+        }
+        busy = true;
+        $("saveProductChanges").disabled = true;
+        try {
+          await api(`/products/${encodeURIComponent(productId)}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload)
+          });
+          $("editProductPanel").classList.add("hidden");
+          $("editProductForm").reset();
+          await loadProducts();
+          setStatus("Product details updated. Stock balance and movement history were preserved.", "success");
+        } catch (error) {
+          setStatus(error.message, "error");
+        } finally {
+          busy = false;
+          $("saveProductChanges").disabled = false;
+          renderPendingMovement();
+        }
+      });
 
       async function loadHistory() {
         $("historyBody").innerHTML =
