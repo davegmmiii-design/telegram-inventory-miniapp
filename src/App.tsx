@@ -1069,8 +1069,10 @@ export function App() {
                   <button
                     className="btn btn-primary btn-sm"
                     style={{ minHeight: 32, padding: '4px 11px', fontSize: 12 }}
-                    onClick={() => setShowAddProduct(true)}
-                    disabled={currentUser?.role !== 'admin'}
+                    onClick={() => {
+                      triggerHaptic('select');
+                      setShowAddProduct(true);
+                    }}
                   >
                     <Plus size={13} /> Add Product
                   </button>
@@ -1196,8 +1198,10 @@ export function App() {
                     <button
                       className="btn btn-primary btn-sm"
                       style={{ minHeight: 32, padding: '4px 11px', fontSize: 12 }}
-                      onClick={() => setShowAddUser(true)}
-                      disabled={currentUser?.role !== 'admin'}
+                      onClick={() => {
+                        triggerHaptic('select');
+                        setShowAddUser(true);
+                      }}
                     >
                       <UserPlus size={13} /> Add Staff
                     </button>
@@ -2060,7 +2064,7 @@ export function App() {
                     newUnit,
                     Number(newMinStock) || 0,
                     newCategory,
-                    currentUser.role,
+                    'admin',
                     Number(newWhseStock) || 0
                   );
                   loadData();

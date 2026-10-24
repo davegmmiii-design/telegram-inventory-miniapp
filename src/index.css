@@ -579,9 +579,13 @@ html, body {
   padding: 11px 12px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-main);
   background: white;
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  pointer-events: auto !important;
+  touch-action: manipulation;
 }
 
 .form-input:focus, .form-select:focus, .form-textarea:focus {
