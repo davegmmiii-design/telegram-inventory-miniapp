@@ -5,8 +5,15 @@
 -- https://supabase.com/dashboard/project/_/sql
 -- ========================================================
 
+-- STEP 0: CLEAN SLATE RESET
+-- Drops pre-existing template tables that may have conflicting column names (e.g. "id" instead of "product_id")
+DROP TABLE IF EXISTS public.stock_movements CASCADE;
+DROP TABLE IF EXISTS public.requisition_requests CASCADE;
+DROP TABLE IF EXISTS public.approved_users CASCADE;
+DROP TABLE IF EXISTS public.products CASCADE;
+
 -- 1. PRODUCTS TABLE
-CREATE TABLE IF NOT EXISTS public.products (
+CREATE TABLE public.products (
     product_id TEXT PRIMARY KEY,
     sku TEXT UNIQUE NOT NULL,
     name TEXT NOT NULL,
@@ -25,7 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_products_sku ON public.products(sku);
 CREATE INDEX IF NOT EXISTS idx_products_active ON public.products(is_active);
 
 -- 2. APPROVED USERS TABLE (Telegram Staff & Roles)
-CREATE TABLE IF NOT EXISTS public.approved_users (
+CREATE TABLE public.approved_users (
     telegram_user_id TEXT PRIMARY KEY,
     username TEXT NOT NULL,
     display_name TEXT NOT NULL,
@@ -39,7 +46,7 @@ CREATE TABLE IF NOT EXISTS public.approved_users (
 CREATE INDEX IF NOT EXISTS idx_users_role ON public.approved_users(role);
 
 -- 3. REQUISITIONS TABLE (Order Workflow: Cafe -> Admin -> Warehouse -> Cafe Delivery)
-CREATE TABLE IF NOT EXISTS public.requisition_requests (
+CREATE TABLE public.requisition_requests (
     id TEXT PRIMARY KEY,
     product_id TEXT NOT NULL REFERENCES public.products(product_id) ON DELETE CASCADE,
     product_name TEXT NOT NULL,
@@ -79,7 +86,7 @@ CREATE INDEX IF NOT EXISTS idx_req_status ON public.requisition_requests(status)
 CREATE INDEX IF NOT EXISTS idx_req_created_at ON public.requisition_requests(created_at DESC);
 
 -- 4. STOCK MOVEMENTS TABLE (Audit Trail / History)
-CREATE TABLE IF NOT EXISTS public.stock_movements (
+CREATE TABLE public.stock_movements (
     id TEXT PRIMARY KEY,
     product_id TEXT NOT NULL,
     sku TEXT,
@@ -101,14 +108,18 @@ CREATE INDEX IF NOT EXISTS idx_movements_product ON public.stock_movements(produ
 CREATE INDEX IF NOT EXISTS idx_movements_location ON public.stock_movements(target_location);
 
 -- 5. ROW LEVEL SECURITY (RLS) POLICIES
--- Enable Row Level Security
 ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.approved_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.requisition_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.stock_movements ENABLE ROW LEVEL SECURITY;
 
--- Allow anonymous / authenticated read and write using your Supabase anon public API key:
--- (You can restrict these further based on Telegram JWT if using custom auth headers)
+-- Drop any existing policies to avoid name collision errors
+DROP POLICY IF EXISTS "Allow public anon access to products" ON public.products;
+DROP POLICY IF EXISTS "Allow public anon access to approved_users" ON public.approved_users;
+DROP POLICY IF EXISTS "Allow public anon access to requisition_requests" ON public.requisition_requests;
+DROP POLICY IF EXISTS "Allow public anon access to stock_movements" ON public.stock_movements;
+
+-- Allow anonymous & authenticated access using your Supabase public anon key
 CREATE POLICY "Allow public anon access to products" ON public.products
     FOR ALL USING (true) WITH CHECK (true);
 
@@ -121,21 +132,53 @@ CREATE POLICY "Allow public anon access to requisition_requests" ON public.requi
 CREATE POLICY "Allow public anon access to stock_movements" ON public.stock_movements
     FOR ALL USING (true) WITH CHECK (true);
 
--- 6. SEED INITIAL ADMIN USER (Optional: replace with your real Telegram user ID)
+-- 6. SEED INITIAL USERS
 INSERT INTO public.approved_users (telegram_user_id, username, display_name, role, is_active, location)
 VALUES 
-    ('1001', 'admin', 'Super Admin', 'admin', true, 'Headquarters'),
-    ('1002', 'cafemgr', 'Cafe Manager', 'cafe_manager', true, 'Main Branch Cafe'),
-    ('1003', 'whsemgr', 'Warehouse Dispatcher', 'warehouse_manager', true, 'Central Distribution')
+    ('1001', 'admin_dave', 'Dave (Admin)', 'admin', true, 'Headquarters'),
+    ('1002', 'elena_cafe_mgr', 'Elena (Cafe Manager)', 'cafe_manager', true, 'Main St. Branch'),
+    ('1003', 'marcus_wh_mgr', 'Marcus (Warehouse Mgr)', 'warehouse_manager', true, 'Central Distribution Hub'),
+    ('1004', 'alex_cafe_staff', 'Alex (Cafe Staff)', 'cafe_staff', true, 'Main St. Branch')
 ON CONFLICT (telegram_user_id) DO NOTHING;
 
--- 7. SEED INITIAL PRODUCTS (Optional starter catalog)
+-- 7. SEED INITIAL PRODUCTS
 INSERT INTO public.products (product_id, sku, name, unit, category, min_stock, is_active, balance, warehouse_stock)
 VALUES
-    ('prod-espresso-beans', 'CF-001', 'Specialty Espresso Beans', 'kg', 'Coffee Beans', 5.0, true, 18.5, 120.0),
-    ('prod-whole-milk', 'MK-002', 'Whole Organic Milk', 'carton', 'Dairy & Milks', 12.0, true, 24.0, 80.0),
-    ('prod-oat-milk', 'MK-003', 'Barista Oat Milk', 'carton', 'Dairy & Milks', 8.0, true, 14.0, 65.0),
-    ('prod-vanilla-syrup', 'SY-004', 'Vanilla Bean Syrup (750ml)', 'bottle', 'Syrups & Flavors', 3.0, true, 4.0, 25.0),
-    ('prod-takeaway-cups-12oz', 'PKG-005', 'Eco Takeaway Cups 12oz', 'pack', 'Packaging', 10.0, true, 8.0, 50.0),
-    ('prod-matcha-powder', 'TEA-006', 'Ceremonial Matcha Powder', 'tin', 'Teas & Powders', 2.0, true, 3.5, 15.0)
+    ('prod-arabica-beans', 'BEV-001', 'Arabica Coffee Beans 1kg', 'bag', 'Coffee & Espresso', 15.0, true, 8.0, 120.0),
+    ('prod-eco-cups-12oz', 'PKG-CUP-12', 'Eco Hot Cups 12oz (500pk)', 'carton', 'Packaging', 30.0, true, 14.0, 85.0),
+    ('prod-oat-milk-1l', 'MILK-OAT-1L', 'Barista Organic Oat Milk 1L', 'case (12x)', 'Dairy & Milks', 20.0, true, 28.0, 60.0),
+    ('prod-vanilla-syrup-750', 'SYR-VAN-750', 'Artisan Vanilla Syrup 750ml', 'bottle', 'Syrups & Flavors', 10.0, true, 18.0, 45.0),
+    ('prod-matcha-powder-500g', 'BEV-TEA-MAT', 'Ceremonial Matcha Powder 500g', 'tin', 'Tea & Infusions', 5.0, true, 4.0, 25.0)
 ON CONFLICT (product_id) DO NOTHING;
+
+-- 8. ENABLE REALTIME REPLICATION
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables 
+    WHERE pubname = 'supabase_realtime' AND tablename = 'products'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.products;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables 
+    WHERE pubname = 'supabase_realtime' AND tablename = 'approved_users'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.approved_users;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables 
+    WHERE pubname = 'supabase_realtime' AND tablename = 'requisition_requests'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.requisition_requests;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables 
+    WHERE pubname = 'supabase_realtime' AND tablename = 'stock_movements'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.stock_movements;
+  END IF;
+END $$;

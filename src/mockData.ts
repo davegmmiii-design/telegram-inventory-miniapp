@@ -2,7 +2,7 @@ import { Product, StockMovement, ApprovedUser, RequisitionRequest } from './type
 
 export const INITIAL_USERS: ApprovedUser[] = [
   {
-    telegram_user_id: 1001,
+    telegram_user_id: '1001',
     username: 'admin_dave',
     display_name: 'Dave (Admin)',
     role: 'admin',
@@ -11,7 +11,7 @@ export const INITIAL_USERS: ApprovedUser[] = [
     created_at: new Date(Date.now() - 86400000 * 30).toISOString(),
   },
   {
-    telegram_user_id: 1002,
+    telegram_user_id: '1002',
     username: 'elena_cafe_mgr',
     display_name: 'Elena (Cafe Manager)',
     role: 'cafe_manager',
@@ -20,7 +20,7 @@ export const INITIAL_USERS: ApprovedUser[] = [
     created_at: new Date(Date.now() - 86400000 * 20).toISOString(),
   },
   {
-    telegram_user_id: 1003,
+    telegram_user_id: '1003',
     username: 'marcus_wh_mgr',
     display_name: 'Marcus (Warehouse Mgr)',
     role: 'warehouse_manager',
@@ -29,7 +29,7 @@ export const INITIAL_USERS: ApprovedUser[] = [
     created_at: new Date(Date.now() - 86400000 * 15).toISOString(),
   },
   {
-    telegram_user_id: 1004,
+    telegram_user_id: '1004',
     username: 'alex_cafe_staff',
     display_name: 'Alex (Cafe Staff)',
     role: 'cafe_staff',
@@ -41,7 +41,7 @@ export const INITIAL_USERS: ApprovedUser[] = [
 
 export const INITIAL_PRODUCTS: Product[] = [
   {
-    product_id: '9f6c0d84-7e82-411a-8bb7-f27329587421',
+    product_id: 'prod-arabica-beans',
     sku: 'BEV-001',
     name: 'Arabica Coffee Beans 1kg',
     unit: 'bag',
@@ -54,7 +54,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     created_at: new Date(Date.now() - 86400000 * 7).toISOString(),
   },
   {
-    product_id: '3c8d1e2f-5b6a-4933-9122-83b62453c078',
+    product_id: 'prod-eco-cups-12oz',
     sku: 'PKG-CUP-12',
     name: 'Eco Hot Cups 12oz (500pk)',
     unit: 'carton',
@@ -67,7 +67,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     created_at: new Date(Date.now() - 86400000 * 6).toISOString(),
   },
   {
-    product_id: '5e7a9b0c-4d3e-47f1-82a9-1c5e937d8a62',
+    product_id: 'prod-oat-milk-1l',
     sku: 'MILK-OAT-1L',
     name: 'Barista Organic Oat Milk 1L',
     unit: 'case (12x)',
@@ -80,7 +80,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     created_at: new Date(Date.now() - 86400000 * 5).toISOString(),
   },
   {
-    product_id: '8a2b3c4d-6e5f-4a7b-9c8d-0e1f2a3b4c5d',
+    product_id: 'prod-vanilla-syrup-750',
     sku: 'SYR-VAN-750',
     name: 'Artisan Vanilla Syrup 750ml',
     unit: 'bottle',
@@ -93,24 +93,24 @@ export const INITIAL_PRODUCTS: Product[] = [
     created_at: new Date(Date.now() - 86400000 * 4).toISOString(),
   },
   {
-    product_id: '2b4c6e80-1a3f-4e92-bc57-7d8e9f012345',
+    product_id: 'prod-matcha-powder-500g',
     sku: 'BEV-TEA-MAT',
     name: 'Ceremonial Matcha Powder 500g',
     unit: 'tin',
     category: 'Tea & Infusions',
     min_stock: 5,
-    is_active: false,
-    balance: 2,
-    warehouse_stock: 15,
+    is_active: true,
+    balance: 4,
+    warehouse_stock: 25,
     low_stock: true,
-    created_at: new Date(Date.now() - 86400000 * 10).toISOString(),
+    created_at: new Date(Date.now() - 86400000 * 3).toISOString(),
   },
 ];
 
 export const INITIAL_REQUISITIONS: RequisitionRequest[] = [
   {
     id: 'REQ-1001',
-    product_id: '9f6c0d84-7e82-411a-8bb7-f27329587421',
+    product_id: 'prod-arabica-beans',
     product_name: 'Arabica Coffee Beans 1kg',
     sku: 'BEV-001',
     unit: 'bag',
@@ -118,14 +118,14 @@ export const INITIAL_REQUISITIONS: RequisitionRequest[] = [
     urgency: 'urgent',
     reason: 'Weekend rush projected, current balance is only 8 bags.',
     cafe_name: 'Main St. Branch',
-    created_by_user_id: 1002,
+    created_by_user_id: '1002',
     created_by_name: 'Elena (Cafe Manager)',
     created_at: new Date(Date.now() - 3600000 * 3).toISOString(),
     status: 'pending_admin',
   },
   {
     id: 'REQ-1002',
-    product_id: '3c8d1e2f-5b6a-4933-9122-83b62453c078',
+    product_id: 'prod-eco-cups-12oz',
     product_name: 'Eco Hot Cups 12oz (500pk)',
     sku: 'PKG-CUP-12',
     unit: 'carton',
@@ -134,7 +134,7 @@ export const INITIAL_REQUISITIONS: RequisitionRequest[] = [
     urgency: 'normal',
     reason: 'Stock running below threshold.',
     cafe_name: 'Main St. Branch',
-    created_by_user_id: 1002,
+    created_by_user_id: '1002',
     created_by_name: 'Elena (Cafe Manager)',
     created_at: new Date(Date.now() - 86400000 * 1).toISOString(),
     status: 'approved_warehouse',
@@ -144,7 +144,7 @@ export const INITIAL_REQUISITIONS: RequisitionRequest[] = [
   },
   {
     id: 'REQ-1003',
-    product_id: '5e7a9b0c-4d3e-47f1-82a9-1c5e937d8a62',
+    product_id: 'prod-oat-milk-1l',
     product_name: 'Barista Organic Oat Milk 1L',
     sku: 'MILK-OAT-1L',
     unit: 'case (12x)',
@@ -153,7 +153,7 @@ export const INITIAL_REQUISITIONS: RequisitionRequest[] = [
     urgency: 'normal',
     reason: 'Regular weekly reorder.',
     cafe_name: 'Main St. Branch',
-    created_by_user_id: 1002,
+    created_by_user_id: '1002',
     created_by_name: 'Elena (Cafe Manager)',
     created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
     status: 'dispatched',
@@ -168,7 +168,7 @@ export const INITIAL_REQUISITIONS: RequisitionRequest[] = [
   },
   {
     id: 'REQ-1000',
-    product_id: '8a2b3c4d-6e5f-4a7b-9c8d-0e1f2a3b4c5d',
+    product_id: 'prod-vanilla-syrup-750',
     product_name: 'Artisan Vanilla Syrup 750ml',
     sku: 'SYR-VAN-750',
     unit: 'bottle',
@@ -178,7 +178,7 @@ export const INITIAL_REQUISITIONS: RequisitionRequest[] = [
     urgency: 'normal',
     reason: 'Low seasonal flavor stock.',
     cafe_name: 'Main St. Branch',
-    created_by_user_id: 1002,
+    created_by_user_id: '1002',
     created_by_name: 'Elena (Cafe Manager)',
     created_at: new Date(Date.now() - 86400000 * 4).toISOString(),
     status: 'delivered_completed',
@@ -198,7 +198,7 @@ export const INITIAL_REQUISITIONS: RequisitionRequest[] = [
 export const INITIAL_MOVEMENTS: StockMovement[] = [
   {
     id: 'm-1001',
-    product_id: '8a2b3c4d-6e5f-4a7b-9c8d-0e1f2a3b4c5d',
+    product_id: 'prod-vanilla-syrup-750',
     sku: 'SYR-VAN-750',
     product_name: 'Artisan Vanilla Syrup 750ml',
     unit: 'bottle',
@@ -206,12 +206,12 @@ export const INITIAL_MOVEMENTS: StockMovement[] = [
     quantity_delta: 6,
     note: 'Delivered from REQ-1000 (Report signed by Alex)',
     request_id: 'req-init-deliv-1',
-    actor_telegram_id: 1004,
+    actor_telegram_id: '1004',
     created_at: new Date(Date.now() - 86400000 * 3 + 14400000).toISOString(),
   },
   {
     id: 'm-1002',
-    product_id: '9f6c0d84-7e82-411a-8bb7-f27329587421',
+    product_id: 'prod-arabica-beans',
     sku: 'BEV-001',
     product_name: 'Arabica Coffee Beans 1kg',
     unit: 'bag',
@@ -219,7 +219,7 @@ export const INITIAL_MOVEMENTS: StockMovement[] = [
     quantity_delta: -5,
     note: 'Cafe morning bar espresso usage',
     request_id: 'req-init-bar-1',
-    actor_telegram_id: 1004,
+    actor_telegram_id: '1004',
     created_at: new Date(Date.now() - 86400000 * 1).toISOString(),
   },
 ];

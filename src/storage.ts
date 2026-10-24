@@ -146,19 +146,19 @@ export async function syncFromSupabase(): Promise<{
 
     let anySynced = false;
 
-    if (remoteProducts && remoteProducts.length > 0) {
+    if (remoteProducts !== null) {
       saveStoredProducts(remoteProducts);
       anySynced = true;
     }
-    if (remoteUsers && remoteUsers.length > 0) {
+    if (remoteUsers !== null) {
       saveStoredUsers(remoteUsers);
       anySynced = true;
     }
-    if (remoteReqs && remoteReqs.length > 0) {
+    if (remoteReqs !== null) {
       saveStoredRequisitions(remoteReqs);
       anySynced = true;
     }
-    if (remoteMovements && remoteMovements.length > 0) {
+    if (remoteMovements !== null) {
       saveStoredMovements(remoteMovements);
       anySynced = true;
     }
@@ -196,7 +196,7 @@ export function addApprovedUser(
   }
 
   const newUser: ApprovedUser = {
-    telegram_user_id: isNaN(Number(idStr)) ? idStr : Number(idStr),
+    telegram_user_id: idStr,
     username: username.trim().replace(/^@/, '') || `user_${idStr}`,
     display_name: displayName.trim() || `User ${idStr}`,
     role,
@@ -390,8 +390,8 @@ export function dispatchRequisitionByWarehouse(
     products[pIndex] = prod;
     saveStoredProducts(products);
 
-    // Sync product to Supabase
-    supabaseService.upsertProduct(prod).catch(console.error);
+    // Sync warehouse stock to Supabase atomically
+    supabaseService.updateProductWarehouseStock(prod.product_id, prod.warehouse_stock).catch(console.error);
   }
 
   // Update Requisition Status
@@ -469,8 +469,8 @@ export function warehouseAdjustStock(
   products[pIndex] = prod;
   saveStoredProducts(products);
 
-  // Sync to Supabase
-  supabaseService.upsertProduct(prod).catch(console.error);
+  // Sync warehouse stock to Supabase atomically
+  supabaseService.updateProductWarehouseStock(prod.product_id, newStock).catch(console.error);
 
   const isPurchase = quantityDelta > 0;
   const movements = getStoredMovements();
@@ -529,8 +529,8 @@ export function cafeRecordUsage(
   products[pIndex] = prod;
   saveStoredProducts(products);
 
-  // Sync to Supabase
-  supabaseService.upsertProduct(prod).catch(console.error);
+  // Sync cafe balance to Supabase atomically
+  supabaseService.updateProductCafeBalance(prod.product_id, newBalance).catch(console.error);
 
   const movements = getStoredMovements();
   const movement: StockMovement = {
@@ -599,8 +599,8 @@ export function confirmDeliveryAndFileReport(
     products[pIndex] = prod;
     saveStoredProducts(products);
 
-    // Sync product to Supabase
-    supabaseService.upsertProduct(prod).catch(console.error);
+    // Sync cafe balance to Supabase atomically
+    supabaseService.updateProductCafeBalance(prod.product_id, prod.balance).catch(console.error);
   }
 
   const movements = getStoredMovements();
@@ -793,3 +793,31 @@ export function updateProductDetails(
 
   return target;
 }
+
+// Seed starter catalog to Supabase cloud on demand
+export async function seedStarterCatalogToCloud(): Promise<{ success: boolean; message: string }> {
+  const result = await supabaseService.seedStarterCatalog(
+    INITIAL_PRODUCTS,
+    INITIAL_USERS,
+    INITIAL_REQUISITIONS,
+    INITIAL_MOVEMENTS
+  );
+  if (result.success) {
+    saveStoredProducts(INITIAL_PRODUCTS);
+    saveStoredUsers(INITIAL_USERS);
+    saveStoredRequisitions(INITIAL_REQUISITIONS);
+    saveStoredMovements(INITIAL_MOVEMENTS);
+  }
+  return result;
+}
+
+// Clear local storage and reset to clean initial state
+export function clearLocalStorageAndReset(): void {
+  if (isLocalStorageAvailable()) {
+    localStorage.removeItem(STORAGE_KEYS.PRODUCTS);
+    localStorage.removeItem(STORAGE_KEYS.USERS);
+    localStorage.removeItem(STORAGE_KEYS.REQUISITIONS);
+    localStorage.removeItem(STORAGE_KEYS.MOVEMENTS);
+  }
+}
+

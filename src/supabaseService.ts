@@ -24,7 +24,7 @@ export const supabaseService = {
       is_active: Boolean(row.is_active ?? true),
       balance: Number(row.balance || 0),
       warehouse_stock: Number(row.warehouse_stock || 0),
-      low_stock: Boolean(row.is_active && (row.balance <= (row.min_stock || 0))),
+      low_stock: Boolean(row.is_active && (Number(row.balance || 0) <= Number(row.min_stock || 0))),
       created_at: row.created_at || new Date().toISOString(),
     }));
   },
@@ -47,6 +47,35 @@ export const supabaseService = {
     const { error } = await sb.from('products').upsert(payload, { onConflict: 'product_id' });
     if (error) {
       console.error('Supabase upsertProduct error:', error.message);
+      return false;
+    }
+    return true;
+  },
+
+  // Atomic field-level updates to prevent race conditions between cafe & warehouse
+  async updateProductCafeBalance(productId: string, newBalance: number): Promise<boolean> {
+    const sb = getSupabase();
+    if (!sb) return false;
+    const { error } = await sb
+      .from('products')
+      .update({ balance: newBalance, updated_at: new Date().toISOString() })
+      .eq('product_id', productId);
+    if (error) {
+      console.error('Supabase updateProductCafeBalance error:', error.message);
+      return false;
+    }
+    return true;
+  },
+
+  async updateProductWarehouseStock(productId: string, newWarehouseStock: number): Promise<boolean> {
+    const sb = getSupabase();
+    if (!sb) return false;
+    const { error } = await sb
+      .from('products')
+      .update({ warehouse_stock: newWarehouseStock, updated_at: new Date().toISOString() })
+      .eq('product_id', productId);
+    if (error) {
+      console.error('Supabase updateProductWarehouseStock error:', error.message);
       return false;
     }
     return true;
@@ -76,7 +105,7 @@ export const supabaseService = {
       return null;
     }
     return (data || []).map((row: any) => ({
-      telegram_user_id: row.telegram_user_id,
+      telegram_user_id: String(row.telegram_user_id),
       username: String(row.username || ''),
       display_name: String(row.display_name || ''),
       role: row.role as any,
@@ -136,12 +165,12 @@ export const supabaseService = {
       sku: String(row.sku),
       unit: String(row.unit),
       requested_quantity: Number(row.requested_quantity),
-      approved_quantity: row.approved_quantity !== null ? Number(row.approved_quantity) : undefined,
-      received_quantity: row.received_quantity !== null ? Number(row.received_quantity) : undefined,
+      approved_quantity: row.approved_quantity !== null && row.approved_quantity !== undefined ? Number(row.approved_quantity) : undefined,
+      received_quantity: row.received_quantity !== null && row.received_quantity !== undefined ? Number(row.received_quantity) : undefined,
       urgency: row.urgency || 'normal',
       reason: row.reason || undefined,
       cafe_name: row.cafe_name || 'Cafe',
-      created_by_user_id: row.created_by_user_id,
+      created_by_user_id: String(row.created_by_user_id),
       created_by_name: row.created_by_name,
       created_at: row.created_at,
       status: row.status,
@@ -225,7 +254,7 @@ export const supabaseService = {
       target_location: row.target_location || 'cafe',
       note: row.note || null,
       request_id: row.request_id || '',
-      actor_telegram_id: row.actor_telegram_id,
+      actor_telegram_id: String(row.actor_telegram_id),
       created_at: row.created_at || new Date().toISOString(),
     }));
   },
@@ -253,5 +282,61 @@ export const supabaseService = {
       return false;
     }
     return true;
+  },
+
+  // REALTIME SUBSCRIPTION
+  subscribeToAll(onChanged: () => void): (() => void) | null {
+    const sb = getSupabase();
+    if (!sb) return null;
+
+    try {
+      const channel = sb
+        .channel('zingstock-realtime-channel')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => onChanged())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'requisition_requests' }, () => onChanged())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_movements' }, () => onChanged())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'approved_users' }, () => onChanged())
+        .subscribe();
+
+      return () => {
+        sb.removeChannel(channel);
+      };
+    } catch (err) {
+      console.error('Failed to subscribe to Supabase Realtime channel:', err);
+      return null;
+    }
+  },
+
+  // SEED DATABASE ON DEMAND
+  async seedStarterCatalog(
+    products: Product[],
+    users: ApprovedUser[],
+    reqs: RequisitionRequest[],
+    movements: StockMovement[]
+  ): Promise<{ success: boolean; message: string }> {
+    const sb = getSupabase();
+    if (!sb) return { success: false, message: 'Supabase client not connected' };
+
+    try {
+      // 1. Users
+      for (const u of users) {
+        await this.upsertUser(u);
+      }
+      // 2. Products
+      for (const p of products) {
+        await this.upsertProduct(p);
+      }
+      // 3. Requisitions
+      for (const r of reqs) {
+        await this.upsertRequisition(r);
+      }
+      // 4. Movements
+      for (const m of movements) {
+        await this.insertMovement(m);
+      }
+      return { success: true, message: 'Database initialized with starter catalog!' };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Failed to seed database' };
+    }
   },
 };

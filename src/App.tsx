@@ -58,6 +58,8 @@ import {
   deleteApprovedUser,
   toggleUserActive,
   syncFromSupabase,
+  seedStarterCatalogToCloud,
+  clearLocalStorageAndReset,
 } from './storage';
 import {
   getSupabaseCredentials,
@@ -65,6 +67,8 @@ import {
   saveManualSupabaseCredentials,
   testSupabaseConnection,
 } from './supabase';
+import { supabaseService } from './supabaseService';
+import { initTelegramApp, triggerHaptic, isInsideTelegram } from './telegram';
 
 type NavTab = 'stock' | 'orders' | 'history' | 'manage';
 
@@ -185,6 +189,7 @@ export function App() {
               return;
             } else {
               setUnapprovedTgUser(tgUser);
+              return; // Block unapproved Telegram user from accessing staff dashboard
             }
           }
         } catch {
@@ -223,8 +228,25 @@ export function App() {
 
   useEffect(() => {
     loadData();
+    initTelegramApp();
     // Attempt automatic initial cloud sync in background
     handleCloudSync(true);
+
+    // Live Realtime Subscription across all connected devices
+    const unsubscribe = supabaseService.subscribeToAll(() => {
+      syncFromSupabase().then(res => {
+        if (res.synced) {
+          if (res.products) setProducts(res.products);
+          if (res.users) setUsers(res.users);
+          if (res.requisitions) setRequisitions(res.requisitions);
+          if (res.movements) setMovements(res.movements);
+        }
+      });
+    });
+
+    return () => {
+      if (unsubscribe) unsubscribe();
+    };
   }, [loadData, handleCloudSync]);
 
   // Guard Admin tab: auto-redirect non-admin users away from 'manage'
@@ -320,6 +342,7 @@ export function App() {
     const qty = Number(orderQty);
     if (!qty || qty <= 0) {
       showToast('Enter a valid quantity', 'error');
+      triggerHaptic('error');
       return;
     }
 
@@ -334,10 +357,12 @@ export function App() {
       setOrderModalProduct(null);
       setOrderQty('');
       setOrderReason('');
+      triggerHaptic('success');
       showToast(`Request sent to Admin for ${newReq.product_name}!`, 'success');
       setActiveTab('orders');
       setOrderFilter('pending');
     } catch (err: any) {
+      triggerHaptic('error');
       showToast(err.message, 'error');
     }
   };
@@ -348,6 +373,7 @@ export function App() {
     if (!cafeUseProduct || !currentUser) return;
     const qty = Number(cafeUseQty);
     if (!qty || qty <= 0) {
+      triggerHaptic('error');
       showToast('Enter a valid quantity greater than 0', 'error');
       return;
     }
@@ -363,8 +389,10 @@ export function App() {
       setCafeUseProduct(null);
       setCafeUseQty('');
       setCafeUseReason('');
+      triggerHaptic('medium');
       showToast(`-${formatNumber(qty)} ${product.unit} deducted from Cafe Balance.`, 'success');
     } catch (err: any) {
+      triggerHaptic('error');
       showToast(err.message, 'error');
     }
   };
@@ -375,6 +403,7 @@ export function App() {
     if (!whseAdjustProduct || !currentUser) return;
     const qty = Number(whseAdjustQty);
     if (!qty || qty <= 0) {
+      triggerHaptic('error');
       showToast('Enter a valid quantity greater than 0', 'error');
       return;
     }
@@ -392,9 +421,11 @@ export function App() {
       setWhseAdjustProduct(null);
       setWhseAdjustQty('');
       setWhseAdjustReason('');
+      triggerHaptic('medium');
       const actionText = delta > 0 ? `+${formatNumber(delta)} ${product.unit} (New Purchase)` : `-${formatNumber(qty)} ${product.unit} (Deduction)`;
       showToast(`Warehouse stock updated! ${product.name}: ${actionText}. Current: ${formatNumber(product.warehouse_stock)} ${product.unit}`, 'success');
     } catch (err: any) {
+      triggerHaptic('error');
       showToast(err.message, 'error');
     }
   };
@@ -408,8 +439,10 @@ export function App() {
       loadData();
       setActionReq(null);
       setAdminNote('');
+      triggerHaptic('success');
       showToast(`Approved! Sent to Warehouse Manager.`, 'success');
     } catch (err: any) {
+      triggerHaptic('error');
       showToast(err.message, 'error');
     }
   };
@@ -422,8 +455,10 @@ export function App() {
       loadData();
       setActionReq(null);
       setAdminNote('');
+      triggerHaptic('warning');
       showToast('Request rejected.', 'info');
     } catch (err: any) {
+      triggerHaptic('error');
       showToast(err.message, 'error');
     }
   };
@@ -442,11 +477,13 @@ export function App() {
       setDispatchReq(null);
       setTrackingCode('');
       setDispatchNote('');
+      triggerHaptic('heavy');
       showToast(
         `Dispatched! ${Math.abs(movement.quantity_delta)} ${requisition.unit} deducted from Warehouse. Admin notified.`,
         'success'
       );
     } catch (err: any) {
+      triggerHaptic('error');
       showToast(err.message, 'error');
     }
   };
@@ -466,8 +503,10 @@ export function App() {
       loadData();
       setDeliveryReq(null);
       setDeliveryNotes('');
+      triggerHaptic('success');
       showToast(`Delivered! +${formatNumber(qty)} ${requisition.unit} added to cafe balance.`, 'success');
     } catch (err: any) {
+      triggerHaptic('error');
       showToast(err.message, 'error');
     }
   };
@@ -488,16 +527,21 @@ export function App() {
           </div>
         </div>
 
-        {/* 1-Tap Persona Switcher */}
-        <button
-          className="role-pill-btn"
-          onClick={() => setShowRoleModal(true)}
-          title="Change active role persona"
-        >
-          <User size={12} />
-          <span>{currentUser ? currentUser.display_name.split(' ')[0] : 'Role'}</span>
-          <span style={{ opacity: 0.8, fontSize: 9 }}>({currentUser?.role.split('_')[0]})</span>
-        </button>
+        {/* 1-Tap Persona Switcher (Only in browser preview or if user is admin) */}
+        {(!isInsideTelegram() || currentUser?.role === 'admin') && (
+          <button
+            className="role-pill-btn"
+            onClick={() => {
+              triggerHaptic('select');
+              setShowRoleModal(true);
+            }}
+            title="Change active role persona"
+          >
+            <User size={12} />
+            <span>{currentUser ? currentUser.display_name.split(' ')[0] : 'Role'}</span>
+            <span style={{ opacity: 0.8, fontSize: 9 }}>({currentUser?.role.split('_')[0]})</span>
+          </button>
+        )}
       </header>
 
       {/* Main Content */}
@@ -515,48 +559,55 @@ export function App() {
           </div>
         )}
 
-        {/* Telegram User Pending Approval Alert */}
-        {unapprovedTgUser && !bypassTelegramBlock && (
-          <div className="product-card" style={{ border: '1.5px solid #fec84b', background: '#fffcf5', marginBottom: 14 }}>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-              <AlertCircle size={22} color="#b54708" style={{ flexShrink: 0, marginTop: 2 }} />
+        {/* Telegram User Pending Approval Screen */}
+        {unapprovedTgUser && !bypassTelegramBlock ? (
+          <div className="product-card" style={{ border: '1.5px solid #fec84b', background: '#fffcf5', margin: '20px 0', padding: 16 }}>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+              <AlertCircle size={26} color="#b54708" style={{ flexShrink: 0, marginTop: 2 }} />
               <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 800, fontSize: 13.5, color: '#7a271a' }}>Telegram Account Not Authorized</div>
-                <div style={{ fontSize: 11.5, color: '#4e5d52', marginTop: 4, lineHeight: 1.4 }}>
+                <div style={{ fontWeight: 800, fontSize: 15, color: '#7a271a' }}>Telegram Account Not Authorized</div>
+                <div style={{ fontSize: 12, color: '#4e5d52', marginTop: 6, lineHeight: 1.5 }}>
                   Your Telegram account is not yet on the approved staff roster. To access your cafe or warehouse inventory, share your Chat ID with your store Administrator:
                 </div>
 
-                <div style={{ background: '#f4fbf7', border: '1px solid #d0ebe0', borderRadius: 8, padding: '8px 10px', marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ background: '#f4fbf7', border: '1px solid #d0ebe0', borderRadius: 10, padding: '12px 14px', marginTop: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div>
-                    <div style={{ fontSize: 9.5, color: '#718279', letterSpacing: '0.04em' }}>YOUR TELEGRAM CHAT ID:</div>
-                    <div style={{ fontWeight: 800, fontSize: 14, color: '#145c45' }}>{unapprovedTgUser.id}</div>
-                    <div style={{ fontSize: 10.5, color: '#8ca095' }}>@{unapprovedTgUser.username || unapprovedTgUser.first_name}</div>
+                    <div style={{ fontSize: 10, color: '#718279', letterSpacing: '0.04em', fontWeight: 600 }}>YOUR TELEGRAM CHAT ID:</div>
+                    <div style={{ fontWeight: 800, fontSize: 18, color: '#145c45', letterSpacing: '0.02em', marginTop: 2 }}>{unapprovedTgUser.id}</div>
+                    <div style={{ fontSize: 11, color: '#8ca095', marginTop: 2 }}>@{unapprovedTgUser.username || unapprovedTgUser.first_name}</div>
                   </div>
                   <button
                     className="btn btn-outline btn-sm"
-                    style={{ fontSize: 11, padding: '4px 8px' }}
+                    style={{ fontSize: 12, padding: '6px 12px' }}
                     onClick={() => {
+                      triggerHaptic('select');
                       navigator.clipboard.writeText(String(unapprovedTgUser.id));
                       showToast('Copied Chat ID to clipboard!', 'success');
                     }}
                   >
-                    <Copy size={12} /> Copy ID
+                    <Copy size={13} /> Copy ID
                   </button>
                 </div>
 
-                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
                   <button
                     className="btn btn-primary btn-sm"
-                    style={{ fontSize: 11, padding: '5px 10px' }}
-                    onClick={() => handleCloudSync(false)}
+                    style={{ fontSize: 12, padding: '8px 14px' }}
+                    onClick={() => {
+                      triggerHaptic('select');
+                      handleCloudSync(false);
+                    }}
                     disabled={isSyncingCloud}
                   >
-                    <RefreshCw size={11} className={isSyncingCloud ? 'spin' : ''} /> Check Status
+                    <RefreshCw size={13} className={isSyncingCloud ? 'spin' : ''} /> Check Status
                   </button>
                   <button
                     className="btn btn-outline btn-sm"
-                    style={{ fontSize: 11, padding: '5px 10px' }}
-                    onClick={() => setBypassTelegramBlock(true)}
+                    style={{ fontSize: 12, padding: '8px 14px' }}
+                    onClick={() => {
+                      triggerHaptic('select');
+                      setBypassTelegramBlock(true);
+                    }}
                   >
                     Preview in Demo Mode
                   </button>
@@ -564,23 +615,23 @@ export function App() {
               </div>
             </div>
           </div>
-        )}
-
-        {/* Role Helper Banner */}
-        <div className="role-banner">
-          <div>
-            <div className="role-banner-title">{currentUser?.display_name}</div>
-            <div className="role-banner-desc">
-              {currentUser?.role === 'cafe_manager' && 'Cafe Manager: View balances, request orders, record usage.'}
-              {currentUser?.role === 'admin' && 'Super Admin: Manage products & staff, approve orders.'}
-              {currentUser?.role === 'warehouse_manager' && 'Warehouse: Restock purchases, dispatch & deduct.'}
-              {currentUser?.role === 'cafe_staff' && 'Cafe Staff: Use stock, receive deliveries in hand.'}
+        ) : (
+          <>
+            {/* Role Helper Banner */}
+            <div className="role-banner">
+              <div>
+                <div className="role-banner-title">{currentUser?.display_name}</div>
+                <div className="role-banner-desc">
+                  {currentUser?.role === 'cafe_manager' && 'Cafe Manager: View balances, request orders, record usage.'}
+                  {currentUser?.role === 'admin' && 'Super Admin: Manage products & staff, approve orders.'}
+                  {currentUser?.role === 'warehouse_manager' && 'Warehouse: Restock purchases, dispatch & deduct.'}
+                  {currentUser?.role === 'cafe_staff' && 'Cafe Staff: Use stock, receive deliveries in hand.'}
+                </div>
+              </div>
+              <span className={`role-badge ${currentUser?.role}`}>
+                {currentUser?.role.replace('_', ' ')}
+              </span>
             </div>
-          </div>
-          <span className={`role-badge ${currentUser?.role}`}>
-            {currentUser?.role.replace('_', ' ')}
-          </span>
-        </div>
 
         {/* ==================== TAB 1: STOCK BALANCES ==================== */}
         {activeTab === 'stock' && (
@@ -1316,12 +1367,36 @@ export function App() {
                     className="btn btn-outline btn-sm"
                     style={{ width: '100%', fontSize: 11.5 }}
                     onClick={() => {
+                      triggerHaptic('select');
                       setSbInputUrl(supabaseConfig.url || '');
                       setSbInputKey(supabaseConfig.key || '');
                       setShowSupabaseModal(true);
                     }}
                   >
                     Edit / Set Supabase Keys
+                  </button>
+
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    style={{ width: '100%', fontSize: 11.5, marginTop: 8 }}
+                    onClick={async () => {
+                      triggerHaptic('select');
+                      if (!isSupabaseConfigured()) {
+                        showToast('Please configure Supabase first.', 'error');
+                        return;
+                      }
+                      const res = await seedStarterCatalogToCloud();
+                      if (res.success) {
+                        triggerHaptic('success');
+                        showToast('Starter catalog pushed to Supabase!', 'success');
+                        loadData();
+                      } else {
+                        triggerHaptic('error');
+                        showToast(`Seed failed: ${res.message}`, 'error');
+                      }
+                    }}
+                  >
+                    <Database size={12} /> Seed Initial Catalog to Supabase
                   </button>
 
                   {/* Test Feedback */}
@@ -1385,50 +1460,66 @@ export function App() {
           </div>
           )
         )}
+          </>
+        )}
       </main>
 
       {/* ==================== BOTTOM NAV (Admin tab visible ONLY to Admin) ==================== */}
-      <nav className="bottom-nav-bar">
-        <button
-          className={`nav-tab-btn ${activeTab === 'stock' ? 'active' : ''}`}
-          onClick={() => setActiveTab('stock')}
-        >
-          <Package size={19} />
-          <span>Stock</span>
-          {lowStockCount > 0 && <span className="nav-badge-dot">{lowStockCount}</span>}
-        </button>
-
-        <button
-          className={`nav-tab-btn ${activeTab === 'orders' ? 'active' : ''}`}
-          onClick={() => setActiveTab('orders')}
-        >
-          <ClipboardList size={19} />
-          <span>Orders</span>
-          {(pendingAdminCount + warehouseQueueCount) > 0 && (
-            <span className="nav-badge-dot" style={{ background: '#026aa2' }}>
-              {pendingAdminCount + warehouseQueueCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          className={`nav-tab-btn ${activeTab === 'history' ? 'active' : ''}`}
-          onClick={() => setActiveTab('history')}
-        >
-          <History size={19} />
-          <span>History</span>
-        </button>
-
-        {currentUser?.role === 'admin' && (
+      {(!unapprovedTgUser || bypassTelegramBlock) && (
+        <nav className="bottom-nav-bar">
           <button
-            className={`nav-tab-btn ${activeTab === 'manage' ? 'active' : ''}`}
-            onClick={() => setActiveTab('manage')}
+            className={`nav-tab-btn ${activeTab === 'stock' ? 'active' : ''}`}
+            onClick={() => {
+              triggerHaptic('select');
+              setActiveTab('stock');
+            }}
           >
-            <Shield size={19} />
-            <span>Admin</span>
+            <Package size={19} />
+            <span>Stock</span>
+            {lowStockCount > 0 && <span className="nav-badge-dot">{lowStockCount}</span>}
           </button>
-        )}
-      </nav>
+
+          <button
+            className={`nav-tab-btn ${activeTab === 'orders' ? 'active' : ''}`}
+            onClick={() => {
+              triggerHaptic('select');
+              setActiveTab('orders');
+            }}
+          >
+            <ClipboardList size={19} />
+            <span>Orders</span>
+            {(pendingAdminCount + warehouseQueueCount) > 0 && (
+              <span className="nav-badge-dot" style={{ background: '#026aa2' }}>
+                {pendingAdminCount + warehouseQueueCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            className={`nav-tab-btn ${activeTab === 'history' ? 'active' : ''}`}
+            onClick={() => {
+              triggerHaptic('select');
+              setActiveTab('history');
+            }}
+          >
+            <History size={19} />
+            <span>History</span>
+          </button>
+
+          {currentUser?.role === 'admin' && (
+            <button
+              className={`nav-tab-btn ${activeTab === 'manage' ? 'active' : ''}`}
+              onClick={() => {
+                triggerHaptic('select');
+                setActiveTab('manage');
+              }}
+            >
+              <Shield size={19} />
+              <span>Admin</span>
+            </button>
+          )}
+        </nav>
+      )}
 
       {/* ==================== MODALS ==================== */}
 

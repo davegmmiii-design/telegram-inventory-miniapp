@@ -1,0 +1,15 @@
+services:
+  # Option A: Fast Global CDN Static Site (Recommended for React SPAs)
+  - type: web
+    name: zingstock-inventory
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 20.0.0
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
