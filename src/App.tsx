@@ -60,6 +60,7 @@ import {
   syncFromSupabase,
   seedStarterCatalogToCloud,
   clearLocalStorageAndReset,
+  saveStoredUsers,
 } from './storage';
 import {
   getSupabaseCredentials,
@@ -101,6 +102,7 @@ export function App() {
 
   // Telegram User Auth State
   const [unapprovedTgUser, setUnapprovedTgUser] = useState<TelegramUser | null>(null);
+  const [detectedTgUser, setDetectedTgUser] = useState<TelegramUser | null>(null);
   const [bypassTelegramBlock, setBypassTelegramBlock] = useState(false);
 
   // Role Switcher Modal
@@ -182,6 +184,7 @@ export function App() {
           tg.expand();
           const tgUser = tg.initDataUnsafe?.user;
           if (tgUser?.id) {
+            setDetectedTgUser(tgUser);
             const matched = u.find(x => String(x.telegram_user_id) === String(tgUser.id));
             if (matched) {
               setCurrentUser(matched);
@@ -189,15 +192,15 @@ export function App() {
               return;
             } else {
               setUnapprovedTgUser(tgUser);
-              return; // Block unapproved Telegram user from accessing staff dashboard
             }
           }
         } catch {
           // fallback to default
         }
       }
-      const cafeMgr = u.find(x => x.role === 'cafe_manager') || u[0];
-      setCurrentUser(cafeMgr);
+      // Default to admin persona so Admin (Shield) tools are accessible
+      const adminDefault = u.find(x => x.role === 'admin') || u[0];
+      setCurrentUser(adminDefault);
     }
   }, [currentUser]);
 
@@ -527,21 +530,19 @@ export function App() {
           </div>
         </div>
 
-        {/* 1-Tap Persona Switcher (Only in browser preview or if user is admin) */}
-        {(!isInsideTelegram() || currentUser?.role === 'admin') && (
-          <button
-            className="role-pill-btn"
-            onClick={() => {
-              triggerHaptic('select');
-              setShowRoleModal(true);
-            }}
-            title="Change active role persona"
-          >
-            <User size={12} />
-            <span>{currentUser ? currentUser.display_name.split(' ')[0] : 'Role'}</span>
-            <span style={{ opacity: 0.8, fontSize: 9 }}>({currentUser?.role.split('_')[0]})</span>
-          </button>
-        )}
+        {/* 1-Tap Persona & Role Switcher */}
+        <button
+          className="role-pill-btn"
+          onClick={() => {
+            triggerHaptic('select');
+            setShowRoleModal(true);
+          }}
+          title="Change active role persona"
+        >
+          <User size={12} />
+          <span>{currentUser ? currentUser.display_name.split(' ')[0] : 'Role'}</span>
+          <span style={{ opacity: 0.8, fontSize: 9 }}>({currentUser?.role.split('_')[0]})</span>
+        </button>
       </header>
 
       {/* Main Content */}
@@ -1537,6 +1538,75 @@ export function App() {
             <p style={{ fontSize: 12, color: '#718279', marginBottom: 12 }}>
               Choose a persona to test the supply workflow from each role's perspective:
             </p>
+
+            {/* Telegram Profile / Claim Admin */}
+            {(detectedTgUser || unapprovedTgUser) && (
+              <div style={{ background: '#f4fbf7', border: '1px solid #d0ebe0', borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>
+                <div style={{ fontSize: 10, color: '#718279', fontWeight: 600, letterSpacing: '0.04em' }}>YOUR TELEGRAM ACCOUNT:</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 3 }}>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: 13.5, color: '#145c45' }}>
+                      {(detectedTgUser || unapprovedTgUser)?.first_name} (@{(detectedTgUser || unapprovedTgUser)?.username || 'user'})
+                    </div>
+                    <div style={{ fontSize: 11, color: '#4e5d52' }}>
+                      Chat ID: <strong>{(detectedTgUser || unapprovedTgUser)?.id}</strong>
+                    </div>
+                  </div>
+                  <button
+                    className="btn btn-outline btn-sm"
+                    style={{ fontSize: 11, padding: '3px 8px' }}
+                    onClick={() => {
+                      triggerHaptic('select');
+                      navigator.clipboard.writeText(String((detectedTgUser || unapprovedTgUser)?.id));
+                      showToast('Copied Chat ID!', 'success');
+                    }}
+                  >
+                    <Copy size={11} /> Copy
+                  </button>
+                </div>
+
+                <button
+                  className="btn btn-primary btn-sm"
+                  style={{ width: '100%', marginTop: 8, fontSize: 11.5 }}
+                  onClick={() => {
+                    const tgU = (detectedTgUser || unapprovedTgUser)!;
+                    try {
+                      const newAdmin = addApprovedUser(
+                        tgU.id,
+                        tgU.username || `user_${tgU.id}`,
+                        tgU.first_name || 'Admin',
+                        'admin',
+                        'Headquarters'
+                      );
+                      setCurrentUser(newAdmin);
+                      setUnapprovedTgUser(null);
+                      setShowRoleModal(false);
+                      loadData();
+                      triggerHaptic('success');
+                      showToast('Your Telegram ID is now Super Admin!', 'success');
+                    } catch {
+                      // Already exists, update to admin
+                      const existingList = getStoredUsers();
+                      const existing = existingList.find(x => String(x.telegram_user_id) === String(tgU.id));
+                      if (existing) {
+                        existing.role = 'admin';
+                        existing.is_active = true;
+                        saveStoredUsers(existingList);
+                        supabaseService.upsertUser(existing).catch(console.error);
+                        setCurrentUser(existing);
+                        setUnapprovedTgUser(null);
+                        setShowRoleModal(false);
+                        loadData();
+                        triggerHaptic('success');
+                        showToast('Upgraded to Super Admin!', 'success');
+                      }
+                    }
+                  }}
+                >
+                  <Shield size={12} /> Claim Super Admin for My Telegram ID
+                </button>
+              </div>
+            )}
 
             <div style={{ display: 'grid', gap: 8 }}>
               {users.map(u => (
