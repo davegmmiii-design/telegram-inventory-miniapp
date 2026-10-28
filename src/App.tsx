@@ -176,31 +176,38 @@ export function App() {
     setSupabaseConfig(getSupabaseCredentials());
 
     if (!currentUser && u.length > 0) {
-      // Check if launched inside Telegram WebApp
+      // Telegram identity must match an active roster entry. Never grant a
+      // default role when a Telegram account is unknown or inactive.
       const tg = (window as any).Telegram?.WebApp;
+      let tgUser: TelegramUser | undefined;
       if (tg) {
         try {
           tg.ready();
           tg.expand();
-          const tgUser = tg.initDataUnsafe?.user;
-          if (tgUser?.id) {
-            setDetectedTgUser(tgUser);
-            const matched = u.find(x => String(x.telegram_user_id) === String(tgUser.id));
-            if (matched) {
-              setCurrentUser(matched);
-              setUnapprovedTgUser(null);
-              return;
-            } else {
-              setUnapprovedTgUser(tgUser);
-            }
-          }
+          tgUser = tg.initDataUnsafe?.user;
         } catch {
-          // fallback to default
+          tgUser = undefined;
         }
       }
-      // Default to admin persona so Admin (Shield) tools are accessible
-      const adminDefault = u.find(x => x.role === 'admin') || u[0];
-      setCurrentUser(adminDefault);
+
+      if (tgUser?.id) {
+        setDetectedTgUser(tgUser);
+        const matched = u.find(
+          x => String(x.telegram_user_id) === String(tgUser!.id) && x.is_active
+        );
+        if (matched) {
+          setCurrentUser(matched);
+          setUnapprovedTgUser(null);
+        } else {
+          setCurrentUser(null);
+          setUnapprovedTgUser(tgUser);
+        }
+        return;
+      }
+
+      // Browser persona selection is for local preview only.
+      const previewUser = u.find(x => x.role === 'admin') || u[0];
+      setCurrentUser(previewUser);
     }
   }, [currentUser]);
 
@@ -251,6 +258,22 @@ export function App() {
       if (unsubscribe) unsubscribe();
     };
   }, [loadData, handleCloudSync]);
+
+  // Re-resolve the signed-in Telegram identity whenever the approved roster changes.
+  // This applies role changes and deactivations without requiring a new app session.
+  useEffect(() => {
+    if (!detectedTgUser?.id) return;
+    const matched = users.find(
+      x => String(x.telegram_user_id) === String(detectedTgUser.id) && x.is_active
+    );
+    if (matched) {
+      setCurrentUser(matched);
+      setUnapprovedTgUser(null);
+    } else {
+      setCurrentUser(null);
+      setUnapprovedTgUser(detectedTgUser);
+    }
+  }, [users, detectedTgUser]);
 
   // Guard Admin tab: auto-redirect non-admin users away from 'manage'
   useEffect(() => {
@@ -518,6 +541,24 @@ export function App() {
   const isAdminUser = currentUser?.role === 'admin';
   const isCafeUser = currentUser?.role === 'cafe_manager' || currentUser?.role === 'cafe_staff';
 
+  // Do not render any inventory UI until Telegram identity is approved.
+  if (isInsideTelegram() && !currentUser) {
+    return (
+      <div className="app-shell" style={{ display: 'grid', placeItems: 'center', padding: 24 }}>
+        <section className="product-card" style={{ maxWidth: 440, padding: 24, textAlign: 'center' }}>
+          <AlertCircle size={32} color="#b54708" />
+          <h2 style={{ margin: '12px 0 8px', color: '#7a271a' }}>Account not authorized</h2>
+          <p style={{ color: '#4e5d52', lineHeight: 1.5 }}>
+            This Telegram account is not on the active staff roster. Ask an administrator to add your Telegram user ID, then reopen the app.
+          </p>
+          {detectedTgUser?.id && (
+            <p style={{ fontWeight: 700, color: '#145c45' }}>Telegram user ID: {detectedTgUser.id}</p>
+          )}
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       {/* Header */}
@@ -530,8 +571,8 @@ export function App() {
           </div>
         </div>
 
-        {/* 1-Tap Persona & Role Switcher */}
-        <button
+        {/* Browser-only persona selector for local preview; Telegram role comes from the roster. */}
+        {!isInsideTelegram() && <button
           className="role-pill-btn"
           onClick={() => {
             triggerHaptic('select');
@@ -542,7 +583,7 @@ export function App() {
           <User size={12} />
           <span>{currentUser ? currentUser.display_name.split(' ')[0] : 'Role'}</span>
           <span style={{ opacity: 0.8, fontSize: 9 }}>({currentUser?.role.split('_')[0]})</span>
-        </button>
+        </button>}
       </header>
 
       {/* Main Content */}
@@ -1529,7 +1570,7 @@ export function App() {
       {/* ==================== MODALS ==================== */}
 
       {/* 1. ROLE SWITCHER MODAL */}
-      {showRoleModal && (
+      {showRoleModal && !isInsideTelegram() && (
         <div className="modal-backdrop" onClick={() => setShowRoleModal(false)}>
           <div className="bottom-sheet" onClick={e => e.stopPropagation()}>
             <div className="sheet-grabber" />
