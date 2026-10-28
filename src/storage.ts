@@ -14,7 +14,6 @@ import {
   INITIAL_REQUISITIONS,
 } from './mockData';
 import { supabaseService } from './supabaseService';
-import { isSupabaseConfigured } from './supabase';
 
 const STORAGE_KEYS = {
   PRODUCTS: 'zingstock_products_v3',
@@ -132,43 +131,19 @@ export async function syncFromSupabase(): Promise<{
   movements?: StockMovement[];
   error?: string;
 }> {
-  if (!isSupabaseConfigured()) {
-    return { synced: false };
-  }
-
   try {
-    const [remoteProducts, remoteUsers, remoteReqs, remoteMovements] = await Promise.all([
-      supabaseService.getProducts(),
-      supabaseService.getUsers(),
-      supabaseService.getRequisitions(),
-      supabaseService.getMovements(),
-    ]);
-
-    let anySynced = false;
-
-    if (remoteProducts !== null) {
-      saveStoredProducts(remoteProducts);
-      anySynced = true;
-    }
-    if (remoteUsers !== null) {
-      saveStoredUsers(remoteUsers);
-      anySynced = true;
-    }
-    if (remoteReqs !== null) {
-      saveStoredRequisitions(remoteReqs);
-      anySynced = true;
-    }
-    if (remoteMovements !== null) {
-      saveStoredMovements(remoteMovements);
-      anySynced = true;
-    }
+    const data = await supabaseService.getData();
+    saveStoredProducts(data.products);
+    saveStoredUsers(data.users);
+    saveStoredRequisitions(data.requisitions);
+    saveStoredMovements(data.movements);
 
     return {
-      synced: anySynced,
-      products: remoteProducts || undefined,
-      users: remoteUsers || undefined,
-      requisitions: remoteReqs || undefined,
-      movements: remoteMovements || undefined,
+      synced: true,
+      products: data.products,
+      users: data.users,
+      requisitions: data.requisitions,
+      movements: data.movements,
     };
   } catch (err: any) {
     console.error('syncFromSupabase error:', err);
@@ -208,8 +183,6 @@ export function addApprovedUser(
   users.push(newUser);
   saveStoredUsers(users);
 
-  // Sync to Supabase in background
-  supabaseService.upsertUser(newUser).catch(console.error);
 
   return newUser;
 }
@@ -226,8 +199,6 @@ export function deleteApprovedUser(telegramUserId: number | string): void {
 
   saveStoredUsers(filtered);
 
-  // Sync to Supabase in background
-  supabaseService.deleteUser(telegramUserId).catch(console.error);
 }
 
 // Admin toggle user active
@@ -243,8 +214,6 @@ export function toggleUserActive(telegramUserId: number | string): ApprovedUser 
   users[index].is_active = !users[index].is_active;
   saveStoredUsers(users);
 
-  // Sync to Supabase in background
-  supabaseService.upsertUser(users[index]).catch(console.error);
 
   return users[index];
 }
@@ -288,8 +257,6 @@ export function createRequisitionRequest(
   reqs.unshift(newReq);
   saveStoredRequisitions(reqs);
 
-  // Sync to Supabase in background
-  supabaseService.upsertRequisition(newReq).catch(console.error);
 
   return newReq;
 }
@@ -323,8 +290,6 @@ export function approveRequisitionByAdmin(
   reqs[index] = target;
   saveStoredRequisitions(reqs);
 
-  // Sync to Supabase in background
-  supabaseService.upsertRequisition(target).catch(console.error);
 
   return target;
 }
@@ -352,8 +317,6 @@ export function rejectRequisitionByAdmin(
   reqs[index] = target;
   saveStoredRequisitions(reqs);
 
-  // Sync to Supabase in background
-  supabaseService.upsertRequisition(target).catch(console.error);
 
   return target;
 }
@@ -395,8 +358,6 @@ export function dispatchRequisitionByWarehouse(
     products[pIndex] = prod;
     saveStoredProducts(products);
 
-    // Sync warehouse stock to Supabase atomically
-    supabaseService.updateProductWarehouseStock(prod.product_id, prod.warehouse_stock).catch(console.error);
   }
 
   // Update Requisition Status
@@ -410,8 +371,6 @@ export function dispatchRequisitionByWarehouse(
   reqs[index] = target;
   saveStoredRequisitions(reqs);
 
-  // Sync requisition to Supabase
-  supabaseService.upsertRequisition(target).catch(console.error);
 
   // Record Warehouse stock out movement
   const movements = getStoredMovements();
@@ -433,8 +392,6 @@ export function dispatchRequisitionByWarehouse(
   movements.unshift(dispatchMovement);
   saveStoredMovements(movements);
 
-  // Sync movement to Supabase
-  supabaseService.insertMovement(dispatchMovement).catch(console.error);
 
   return { requisition: target, movement: dispatchMovement };
 }
@@ -474,8 +431,6 @@ export function warehouseAdjustStock(
   products[pIndex] = prod;
   saveStoredProducts(products);
 
-  // Sync warehouse stock to Supabase atomically
-  supabaseService.updateProductWarehouseStock(prod.product_id, newStock).catch(console.error);
 
   const isPurchase = quantityDelta > 0;
   const movements = getStoredMovements();
@@ -497,8 +452,6 @@ export function warehouseAdjustStock(
   movements.unshift(movement);
   saveStoredMovements(movements);
 
-  // Sync movement to Supabase
-  supabaseService.insertMovement(movement).catch(console.error);
 
   return { product: prod, movement };
 }
@@ -534,8 +487,6 @@ export function cafeRecordUsage(
   products[pIndex] = prod;
   saveStoredProducts(products);
 
-  // Sync cafe balance to Supabase atomically
-  supabaseService.updateProductCafeBalance(prod.product_id, newBalance).catch(console.error);
 
   const movements = getStoredMovements();
   const movement: StockMovement = {
@@ -556,8 +507,6 @@ export function cafeRecordUsage(
   movements.unshift(movement);
   saveStoredMovements(movements);
 
-  // Sync movement to Supabase
-  supabaseService.insertMovement(movement).catch(console.error);
 
   return { product: prod, movement };
 }
@@ -591,8 +540,6 @@ export function confirmDeliveryAndFileReport(
   reqs[index] = target;
   saveStoredRequisitions(reqs);
 
-  // Sync requisition to Supabase
-  supabaseService.upsertRequisition(target).catch(console.error);
 
   // Automatically update Cafe stock balance and record StockMovement!
   const products = getStoredProducts();
@@ -604,8 +551,6 @@ export function confirmDeliveryAndFileReport(
     products[pIndex] = prod;
     saveStoredProducts(products);
 
-    // Sync cafe balance to Supabase atomically
-    supabaseService.updateProductCafeBalance(prod.product_id, prod.balance).catch(console.error);
   }
 
   const movements = getStoredMovements();
@@ -627,8 +572,6 @@ export function confirmDeliveryAndFileReport(
   movements.unshift(newMovement);
   saveStoredMovements(movements);
 
-  // Sync movement to Supabase
-  supabaseService.insertMovement(newMovement).catch(console.error);
 
   return { requisition: target, movement: newMovement };
 }
@@ -677,8 +620,6 @@ export function createNewProduct(
   products.push(newProduct);
   saveStoredProducts(products);
 
-  // Sync to Supabase
-  supabaseService.upsertProduct(newProduct).catch(console.error);
 
   return newProduct;
 }
@@ -697,8 +638,6 @@ export function deleteProduct(productId: string, userRole: UserRole): void {
 
   saveStoredProducts(filtered);
 
-  // Sync to Supabase
-  supabaseService.deleteProduct(productId).catch(console.error);
 }
 
 export function toggleProductActive(productId: string, userRole: UserRole): Product {
@@ -716,8 +655,6 @@ export function toggleProductActive(productId: string, userRole: UserRole): Prod
   products[index].low_stock = products[index].is_active && products[index].balance <= products[index].min_stock;
   saveStoredProducts(products);
 
-  // Sync to Supabase
-  supabaseService.upsertProduct(products[index]).catch(console.error);
 
   return products[index];
 }
@@ -793,27 +730,13 @@ export function updateProductDetails(
   products[index] = target;
   saveStoredProducts(products);
 
-  // Sync to Supabase
-  supabaseService.upsertProduct(target).catch(console.error);
 
   return target;
 }
 
 // Seed starter catalog to Supabase cloud on demand
 export async function seedStarterCatalogToCloud(): Promise<{ success: boolean; message: string }> {
-  const result = await supabaseService.seedStarterCatalog(
-    INITIAL_PRODUCTS,
-    INITIAL_USERS,
-    INITIAL_REQUISITIONS,
-    INITIAL_MOVEMENTS
-  );
-  if (result.success) {
-    saveStoredProducts(INITIAL_PRODUCTS);
-    saveStoredUsers(INITIAL_USERS);
-    saveStoredRequisitions(INITIAL_REQUISITIONS);
-    saveStoredMovements(INITIAL_MOVEMENTS);
-  }
-  return result;
+  return { success: false, message: 'Starter data cannot be uploaded from the browser. Add products and staff through the authorized admin tools.' };
 }
 
 // Clear local storage and reset to clean initial state

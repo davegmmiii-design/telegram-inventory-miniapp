@@ -57,15 +57,9 @@ import {
   addApprovedUser,
   deleteApprovedUser,
   toggleUserActive,
-  syncFromSupabase,
-  seedStarterCatalogToCloud,
-  clearLocalStorageAndReset,
   saveStoredUsers,
 } from './storage';
 import {
-  getSupabaseCredentials,
-  isSupabaseConfigured,
-  saveManualSupabaseCredentials,
   testSupabaseConnection,
 } from './supabase';
 import { supabaseService } from './supabaseService';
@@ -90,13 +84,10 @@ export function App() {
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [users, setUsers] = useState<ApprovedUser[]>([]);
   const [currentUser, setCurrentUser] = useState<ApprovedUser | null>(null);
+  const [isAuthenticating, setIsAuthenticating] = useState(true);
 
   // Cloud & Telegram Mini App State
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
-  const [supabaseConfig, setSupabaseConfig] = useState(getSupabaseCredentials());
-  const [showSupabaseModal, setShowSupabaseModal] = useState(false);
-  const [sbInputUrl, setSbInputUrl] = useState('');
-  const [sbInputKey, setSbInputKey] = useState('');
   const [sbTestResult, setSbTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [isTestingSb, setIsTestingSb] = useState(false);
 
@@ -163,122 +154,91 @@ export function App() {
   // 10. Admin Edit Product Modal
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
-  const loadData = useCallback(() => {
-    const p = getStoredProducts();
-    const r = getStoredRequisitions();
-    const m = getStoredMovements();
-    const u = getStoredUsers();
-
-    setProducts(p);
-    setRequisitions(r);
-    setMovements(m);
-    setUsers(u);
-    setSupabaseConfig(getSupabaseCredentials());
-
-    if (!currentUser && u.length > 0) {
-      // Telegram identity must match an active roster entry. Never grant a
-      // default role when a Telegram account is unknown or inactive.
-      const tg = (window as any).Telegram?.WebApp;
-      let tgUser: TelegramUser | undefined;
-      if (tg) {
-        try {
-          tg.ready();
-          tg.expand();
-          tgUser = tg.initDataUnsafe?.user;
-        } catch {
-          tgUser = undefined;
-        }
-      }
-
-      if (tgUser?.id) {
-        setDetectedTgUser(tgUser);
-        const matched = u.find(
-          x => String(x.telegram_user_id) === String(tgUser!.id) && x.is_active
-        );
-        if (matched) {
-          setCurrentUser(matched);
-          setUnapprovedTgUser(null);
-        } else {
-          setCurrentUser(null);
-          setUnapprovedTgUser(tgUser);
-        }
-        return;
-      }
-
-      // Persona selection is permitted only during local development.
-      if (import.meta.env.DEV) {
-        const previewUser = u.find(x => x.role === 'admin') || u[0];
-        setCurrentUser(previewUser);
-      } else {
-        setCurrentUser(null);
-        setUnapprovedTgUser(null);
-      }
+  const loadData = useCallback(async () => {
+    // Local personas exist only to let developers preview the screens. They never
+    // authenticate with or mutate the production database.
+    if (import.meta.env.DEV && !isInsideTelegram()) {
+      setProducts(getStoredProducts());
+      setRequisitions(getStoredRequisitions());
+      setMovements(getStoredMovements());
+      setUsers(getStoredUsers());
+      setCurrentUser(user => user || getStoredUsers().find(x => x.role === 'admin') || getStoredUsers()[0] || null);
+      return;
     }
-  }, [currentUser]);
+
+    const session = await supabaseService.getSession();
+    setCurrentUser(session.user);
+    setUnapprovedTgUser(null);
+    const data = await supabaseService.getData();
+    setProducts(data.products);
+    setRequisitions(data.requisitions);
+    setMovements(data.movements);
+    setUsers(data.users);
+  }, []);
 
   // Cloud sync handler
   const handleCloudSync = useCallback(async (quiet: boolean = false) => {
-    if (!isSupabaseConfigured()) {
-      if (!quiet) showToast('Supabase is not configured yet.', 'info');
-      return;
-    }
     setIsSyncingCloud(true);
     try {
-      const res = await syncFromSupabase();
-      if (res.synced) {
-        if (res.products) setProducts(res.products);
-        if (res.users) setUsers(res.users);
-        if (res.requisitions) setRequisitions(res.requisitions);
-        if (res.movements) setMovements(res.movements);
-        if (!quiet) showToast('Synced latest data with Supabase!', 'success');
-      } else if (res.error && !quiet) {
-        showToast(`Sync notice: ${res.error}`, 'error');
-      }
+      await loadData();
+      if (!quiet) showToast('Latest inventory data loaded.', 'success');
     } catch (err: any) {
-      if (!quiet) showToast(`Sync failed: ${err.message}`, 'error');
+      if (!quiet) showToast(`Could not refresh data: ${err.message}`, 'error');
     } finally {
       setIsSyncingCloud(false);
     }
-  }, []);
+  }, [loadData]);
 
   useEffect(() => {
-    loadData();
-    initTelegramApp();
-    // Attempt automatic initial cloud sync in background
-    handleCloudSync(true);
-
-    // Live Realtime Subscription across all connected devices
-    const unsubscribe = supabaseService.subscribeToAll(() => {
-      syncFromSupabase().then(res => {
-        if (res.synced) {
-          if (res.products) setProducts(res.products);
-          if (res.users) setUsers(res.users);
-          if (res.requisitions) setRequisitions(res.requisitions);
-          if (res.movements) setMovements(res.movements);
-        }
-      });
-    });
-
-    return () => {
-      if (unsubscribe) unsubscribe();
-    };
-  }, [loadData, handleCloudSync]);
-
-  // Re-resolve the signed-in Telegram identity whenever the approved roster changes.
-  // This applies role changes and deactivations without requiring a new app session.
-  useEffect(() => {
-    if (!detectedTgUser?.id) return;
-    const matched = users.find(
-      x => String(x.telegram_user_id) === String(detectedTgUser.id) && x.is_active
-    );
-    if (matched) {
-      setCurrentUser(matched);
-      setUnapprovedTgUser(null);
-    } else {
-      setCurrentUser(null);
-      setUnapprovedTgUser(detectedTgUser);
+    const tg = initTelegramApp();
+    const unsafeUser = tg?.initDataUnsafe?.user;
+    if (unsafeUser) {
+      setDetectedTgUser(unsafeUser);
+      setUnapprovedTgUser(unsafeUser);
     }
-  }, [users, detectedTgUser]);
+    if (import.meta.env.DEV && !isInsideTelegram()) {
+      setProducts(getStoredProducts());
+      setRequisitions(getStoredRequisitions());
+      setMovements(getStoredMovements());
+      setUsers(getStoredUsers());
+      setCurrentUser(getStoredUsers().find(x => x.role === 'admin') || getStoredUsers()[0] || null);
+      setIsAuthenticating(false);
+      return;
+    }
+
+    let cancelled = false;
+    let refreshTimer: number | undefined;
+    (async () => {
+      try {
+        let session: { user: ApprovedUser };
+        try {
+          session = await supabaseService.getSession();
+        } catch (error) {
+          if (!tg?.initData) throw error;
+          session = await supabaseService.authenticate(tg.initData);
+        }
+        if (cancelled) return;
+        setCurrentUser(session.user);
+        setUnapprovedTgUser(null);
+        await loadData();
+        if (!cancelled) {
+          refreshTimer = window.setInterval(() => {
+            loadData().catch(error => console.warn('Background inventory refresh failed:', error));
+          }, 30_000);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        console.warn('Telegram authentication failed:', error);
+        setCurrentUser(null);
+      } finally {
+        if (!cancelled) setIsAuthenticating(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (refreshTimer !== undefined) window.clearInterval(refreshTimer);
+    };
+  }, [loadData]);
 
   // Guard Admin tab: auto-redirect non-admin users away from 'manage'
   useEffect(() => {
@@ -367,7 +327,15 @@ export function App() {
   }, [movements, historyFilter, currentUser]);
 
   // Submit Restock Request (Step 1 - No Urgency dropdown)
-  const handleSubmitOrder = (e: React.FormEvent) => {
+  const runInventoryAction = async (action: string, payload: Record<string, unknown>, demoAction?: () => unknown): Promise<any> => {
+    if (import.meta.env.DEV && !isInsideTelegram()) {
+      if (!demoAction) throw new Error('This action is unavailable in the local role preview.');
+      return demoAction();
+    }
+    return supabaseService.performAction(action, payload);
+  };
+
+  const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orderModalProduct || !currentUser) return;
     const qty = Number(orderQty);
@@ -378,18 +346,13 @@ export function App() {
     }
 
     try {
-      const newReq = createRequisitionRequest(
-        orderModalProduct.product_id,
-        qty,
-        orderReason,
-        currentUser
-      );
-      loadData();
+      await runInventoryAction('create_requisition', { product_id: orderModalProduct.product_id, quantity: qty, reason: orderReason }, () => createRequisitionRequest(orderModalProduct.product_id, qty, orderReason, currentUser));
+      await loadData();
       setOrderModalProduct(null);
       setOrderQty('');
       setOrderReason('');
       triggerHaptic('success');
-      showToast(`Request sent to Admin for ${newReq.product_name}!`, 'success');
+      showToast(`Request sent to Admin for ${orderModalProduct.name}!`, 'success');
       setActiveTab('orders');
       setOrderFilter('pending');
     } catch (err: any) {
@@ -399,7 +362,7 @@ export function App() {
   };
 
   // Cafe Manager / Staff: Deduct Cafe Stock when used
-  const handleCafeDeductUsage = (e: React.FormEvent) => {
+  const handleCafeDeductUsage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cafeUseProduct || !currentUser) return;
     const qty = Number(cafeUseQty);
@@ -410,18 +373,13 @@ export function App() {
     }
 
     try {
-      const { product } = cafeRecordUsage(
-        cafeUseProduct.product_id,
-        qty,
-        cafeUseReason,
-        currentUser
-      );
-      loadData();
+      await runInventoryAction('cafe_usage', { product_id: cafeUseProduct.product_id, quantity: qty, reason: cafeUseReason }, () => cafeRecordUsage(cafeUseProduct.product_id, qty, cafeUseReason, currentUser));
+      await loadData();
       setCafeUseProduct(null);
       setCafeUseQty('');
       setCafeUseReason('');
       triggerHaptic('medium');
-      showToast(`-${formatNumber(qty)} ${product.unit} deducted from Cafe Balance.`, 'success');
+      showToast(`-${formatNumber(qty)} ${cafeUseProduct.unit} deducted from Cafe Balance.`, 'success');
     } catch (err: any) {
       triggerHaptic('error');
       showToast(err.message, 'error');
@@ -429,7 +387,7 @@ export function App() {
   };
 
   // Warehouse Manager: Combined Purchase / Deduction Modal Handler
-  const handleWarehouseAdjust = (e: React.FormEvent) => {
+  const handleWarehouseAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!whseAdjustProduct || !currentUser) return;
     const qty = Number(whseAdjustQty);
@@ -442,19 +400,14 @@ export function App() {
     const delta = whseAdjustType === 'add_purchase' ? qty : -qty;
 
     try {
-      const { product } = warehouseAdjustStock(
-        whseAdjustProduct.product_id,
-        delta,
-        whseAdjustReason,
-        currentUser
-      );
-      loadData();
+      await runInventoryAction('warehouse_adjust', { product_id: whseAdjustProduct.product_id, quantity_delta: delta, reason: whseAdjustReason }, () => warehouseAdjustStock(whseAdjustProduct.product_id, delta, whseAdjustReason, currentUser));
+      await loadData();
       setWhseAdjustProduct(null);
       setWhseAdjustQty('');
       setWhseAdjustReason('');
       triggerHaptic('medium');
-      const actionText = delta > 0 ? `+${formatNumber(delta)} ${product.unit} (New Purchase)` : `-${formatNumber(qty)} ${product.unit} (Deduction)`;
-      showToast(`Warehouse stock updated! ${product.name}: ${actionText}. Current: ${formatNumber(product.warehouse_stock)} ${product.unit}`, 'success');
+      const actionText = delta > 0 ? `+${formatNumber(delta)} ${whseAdjustProduct.unit} (New Purchase)` : `-${formatNumber(qty)} ${whseAdjustProduct.unit} (Deduction)`;
+      showToast(`Warehouse stock updated for ${whseAdjustProduct.name}: ${actionText}.`, 'success');
     } catch (err: any) {
       triggerHaptic('error');
       showToast(err.message, 'error');
@@ -462,12 +415,12 @@ export function App() {
   };
 
   // Admin Approve (Step 2)
-  const handleAdminApprove = () => {
+  const handleAdminApprove = async () => {
     if (!actionReq || !currentUser) return;
     const approvedQty = Number(adminApprovedQty) || actionReq.requested_quantity;
     try {
-      approveRequisitionByAdmin(actionReq.id, approvedQty, adminNote, currentUser);
-      loadData();
+      await runInventoryAction('approve_requisition', { id: actionReq.id, quantity: approvedQty, note: adminNote }, () => approveRequisitionByAdmin(actionReq.id, approvedQty, adminNote, currentUser));
+      await loadData();
       setActionReq(null);
       setAdminNote('');
       triggerHaptic('success');
@@ -479,11 +432,11 @@ export function App() {
   };
 
   // Admin Reject
-  const handleAdminReject = () => {
+  const handleAdminReject = async () => {
     if (!actionReq || !currentUser) return;
     try {
-      rejectRequisitionByAdmin(actionReq.id, adminNote || 'Declined by Admin', currentUser);
-      loadData();
+      await runInventoryAction('reject_requisition', { id: actionReq.id, note: adminNote || 'Declined by Admin' }, () => rejectRequisitionByAdmin(actionReq.id, adminNote || 'Declined by Admin', currentUser));
+      await loadData();
       setActionReq(null);
       setAdminNote('');
       triggerHaptic('warning');
@@ -495,22 +448,17 @@ export function App() {
   };
 
   // Warehouse Dispatch (Step 3) - Automatically DEDUCTS Warehouse Stock!
-  const handleWarehouseDispatch = () => {
+  const handleWarehouseDispatch = async () => {
     if (!dispatchReq || !currentUser) return;
     try {
-      const { requisition, movement } = dispatchRequisitionByWarehouse(
-        dispatchReq.id,
-        trackingCode,
-        dispatchNote,
-        currentUser
-      );
-      loadData();
+      await runInventoryAction('dispatch_requisition', { id: dispatchReq.id, tracking_ref: trackingCode, note: dispatchNote }, () => dispatchRequisitionByWarehouse(dispatchReq.id, trackingCode, dispatchNote, currentUser));
+      await loadData();
       setDispatchReq(null);
       setTrackingCode('');
       setDispatchNote('');
       triggerHaptic('heavy');
       showToast(
-        `Dispatched! ${Math.abs(movement.quantity_delta)} ${requisition.unit} deducted from Warehouse. Admin notified.`,
+        `Dispatched! ${formatNumber(dispatchReq.approved_quantity || dispatchReq.requested_quantity)} ${dispatchReq.unit} deducted from Warehouse. Admin notified.`,
         'success'
       );
     } catch (err: any) {
@@ -520,22 +468,16 @@ export function App() {
   };
 
   // Cafe Confirm Delivery (Step 4) - Automatically INCREMENTS Cafe Stock!
-  const handleConfirmDelivery = () => {
+  const handleConfirmDelivery = async () => {
     if (!deliveryReq || !currentUser) return;
     const qty = Number(receivedQty) || (deliveryReq.approved_quantity || deliveryReq.requested_quantity);
     try {
-      const { requisition } = confirmDeliveryAndFileReport(
-        deliveryReq.id,
-        qty,
-        deliveryCondition,
-        deliveryNotes,
-        currentUser
-      );
-      loadData();
+      await runInventoryAction('confirm_delivery', { id: deliveryReq.id, quantity: qty, condition: deliveryCondition, notes: deliveryNotes }, () => confirmDeliveryAndFileReport(deliveryReq.id, qty, deliveryCondition, deliveryNotes, currentUser));
+      await loadData();
       setDeliveryReq(null);
       setDeliveryNotes('');
       triggerHaptic('success');
-      showToast(`Delivered! +${formatNumber(qty)} ${requisition.unit} added to cafe balance.`, 'success');
+      showToast(`Delivered! +${formatNumber(qty)} ${deliveryReq.unit} added to cafe balance.`, 'success');
     } catch (err: any) {
       triggerHaptic('error');
       showToast(err.message, 'error');
@@ -547,6 +489,10 @@ export function App() {
   const isCafeUser = currentUser?.role === 'cafe_manager' || currentUser?.role === 'cafe_staff';
 
   // Do not render any inventory UI until Telegram identity is approved.
+  if (isAuthenticating) {
+    return <div className="app-shell" style={{ display: 'grid', placeItems: 'center', padding: 24 }}>Checking your staff access…</div>;
+  }
+
   if (!currentUser && !import.meta.env.DEV) {
     return (
       <div className="app-shell" style={{ display: 'grid', placeItems: 'center', padding: 24 }}>
@@ -1100,7 +1046,7 @@ export function App() {
                   <Database size={15} />
                   <span>Cloud & Supabase</span>
                 </div>
-                <span className="sub-count">{isSupabaseConfigured() ? 'Connected' : 'Offline'}</span>
+                <span className="sub-count">{sbTestResult?.ok ? 'Available' : sbTestResult?.ok === false ? 'Unavailable' : 'Not checked'}</span>
               </button>
             </div>
 
@@ -1192,10 +1138,12 @@ export function App() {
                             className="btn btn-outline btn-sm"
                             style={{ minHeight: 28, padding: '3px 7px', fontSize: 11 }}
                             title="Toggle Active/Inactive"
-                            onClick={() => {
-                              toggleProductActive(p.product_id, currentUser.role);
-                              loadData();
-                              showToast(`Product is now ${!p.is_active ? 'Active' : 'Inactive'}`, 'info');
+                            onClick={async () => {
+                              try {
+                                await runInventoryAction('toggle_product', { product_id: p.product_id }, () => toggleProductActive(p.product_id, currentUser.role));
+                                await loadData();
+                                showToast(`Product is now ${!p.is_active ? 'Active' : 'Inactive'}`, 'info');
+                              } catch (error: any) { showToast(error.message, 'error'); }
                             }}
                           >
                             {p.is_active ? 'Active' : 'Off'}
@@ -1214,11 +1162,13 @@ export function App() {
                             className="btn btn-danger btn-sm"
                             style={{ minHeight: 28, padding: '3px 7px', fontSize: 11 }}
                             title="Delete Product"
-                            onClick={() => {
-                              if (window.confirm(`Permanently delete product "${p.name}" (${p.sku})? This cannot be undone.`)) {
-                                deleteProduct(p.product_id, currentUser.role);
-                                loadData();
-                                showToast(`Product deleted from catalog.`, 'info');
+                            onClick={async () => {
+                              if (window.confirm(`Archive product "${p.name}" (${p.sku})? It will remain in historical reports.`)) {
+                                try {
+                                  await runInventoryAction('delete_product', { product_id: p.product_id }, () => deleteProduct(p.product_id, currentUser.role));
+                                  await loadData();
+                                  showToast('Product archived from the active catalog.', 'info');
+                                } catch (error: any) { showToast(error.message, 'error'); }
                               }
                             }}
                           >
@@ -1305,9 +1255,11 @@ export function App() {
                           className="btn btn-outline btn-sm"
                           style={{ minHeight: 28, padding: '4px 6px', fontSize: 11 }}
                           title="Toggle active"
-                          onClick={() => {
-                            toggleUserActive(u.telegram_user_id);
-                            loadData();
+                          onClick={async () => {
+                            try {
+                              await runInventoryAction('toggle_user', { telegram_user_id: String(u.telegram_user_id) }, () => toggleUserActive(u.telegram_user_id));
+                              await loadData();
+                            } catch (error: any) { showToast(error.message, 'error'); }
                           }}
                         >
                           {u.is_active ? 'Active' : 'Off'}
@@ -1316,15 +1268,17 @@ export function App() {
                           className="btn btn-danger btn-sm"
                           style={{ minHeight: 28, padding: '4px 6px', fontSize: 11 }}
                           title="Delete user"
-                          onClick={() => {
+                          onClick={async () => {
                             if (String(u.telegram_user_id) === String(currentUser.telegram_user_id)) {
                               showToast('Cannot delete yourself', 'error');
                               return;
                             }
                             if (window.confirm(`Delete staff member ${u.display_name}?`)) {
-                              deleteApprovedUser(u.telegram_user_id);
-                              loadData();
-                              showToast('Staff removed', 'info');
+                              try {
+                                await runInventoryAction('delete_user', { telegram_user_id: String(u.telegram_user_id) }, () => deleteApprovedUser(u.telegram_user_id));
+                                await loadData();
+                                showToast('Staff removed', 'info');
+                              } catch (error: any) { showToast(error.message, 'error'); }
                             }
                           }}
                         >
@@ -1346,27 +1300,27 @@ export function App() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <Database size={18} color="#145c45" />
                       <div>
-                        <div style={{ fontWeight: 800, fontSize: 15 }}>Supabase Cloud Connection</div>
-                        <div style={{ fontSize: 11, color: '#718279' }}>PostgreSQL Real-Time Database Sync</div>
+                        <div style={{ fontWeight: 800, fontSize: 15 }}>Secure Inventory Server</div>
+                        <div style={{ fontSize: 11, color: '#718279' }}>Role-checked API with server-side database access</div>
                       </div>
                     </div>
 
                     <span
                       className="status-tag"
                       style={{
-                        background: isSupabaseConfigured() ? '#e8f5ef' : '#fffcf0',
-                        color: isSupabaseConfigured() ? '#145c45' : '#b54708',
-                        borderColor: isSupabaseConfigured() ? '#c2e3d4' : '#fedf89',
+                        background: sbTestResult?.ok ? '#e8f5ef' : '#fffcf0',
+                        color: sbTestResult?.ok ? '#145c45' : '#b54708',
+                        borderColor: sbTestResult?.ok ? '#c2e3d4' : '#fedf89',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 4,
                         fontSize: 10.5,
                       }}
                     >
-                      {isSupabaseConfigured() ? (
+                      {sbTestResult?.ok ? (
                         <>
                           <CheckCircle2 size={12} />
-                          {supabaseConfig.source === 'env' ? 'Connected (Render Env)' : 'Connected (Preview Key)'}
+                          Server-managed database
                         </>
                       ) : (
                         <>
@@ -1376,16 +1330,9 @@ export function App() {
                     </span>
                   </div>
 
-                  {supabaseConfig.url ? (
-                    <div style={{ background: '#f8faf9', border: '1px solid #e8edea', borderRadius: 8, padding: '8px 10px', fontSize: 11, color: '#4e5d52', marginBottom: 12, wordBreak: 'break-all' }}>
-                      <span style={{ color: '#718279', fontSize: 10 }}>PROJECT ENDPOINT:</span>
-                      <div style={{ fontWeight: 650, color: '#145c45', marginTop: 2 }}>{supabaseConfig.url}</div>
-                    </div>
-                  ) : (
-                    <div style={{ background: '#fffcf0', border: '1px solid #fedf89', borderRadius: 8, padding: '8px 10px', fontSize: 11, color: '#7a2e0e', marginBottom: 12 }}>
-                      No Supabase keys detected in environment. Using browser local storage for state. Configure keys below or add them to your Render service.
-                    </div>
-                  )}
+                  <div style={{ background: '#f4fbf7', border: '1px solid #d0ebe0', borderRadius: 8, padding: '8px 10px', fontSize: 11, color: '#4e5d52', marginBottom: 12 }}>
+                    Database credentials stay on the app server. Staff browsers only receive the data their signed-in role is allowed to view.
+                  </div>
 
                   {/* Actions Row */}
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 }}>
@@ -1416,41 +1363,9 @@ export function App() {
                     </button>
                   </div>
 
-                  <button
-                    className="btn btn-outline btn-sm"
-                    style={{ width: '100%', fontSize: 11.5 }}
-                    onClick={() => {
-                      triggerHaptic('select');
-                      setSbInputUrl(supabaseConfig.url || '');
-                      setSbInputKey(supabaseConfig.key || '');
-                      setShowSupabaseModal(true);
-                    }}
-                  >
-                    Edit / Set Supabase Keys
-                  </button>
-
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    style={{ width: '100%', fontSize: 11.5, marginTop: 8 }}
-                    onClick={async () => {
-                      triggerHaptic('select');
-                      if (!isSupabaseConfigured()) {
-                        showToast('Please configure Supabase first.', 'error');
-                        return;
-                      }
-                      const res = await seedStarterCatalogToCloud();
-                      if (res.success) {
-                        triggerHaptic('success');
-                        showToast('Starter catalog pushed to Supabase!', 'success');
-                        loadData();
-                      } else {
-                        triggerHaptic('error');
-                        showToast(`Seed failed: ${res.message}`, 'error');
-                      }
-                    }}
-                  >
-                    <Database size={12} /> Seed Initial Catalog to Supabase
-                  </button>
+                  <div style={{ fontSize: 11, color: '#718279' }}>
+                    To change server credentials, update the private environment settings in Render. Never paste database keys into this page.
+                  </div>
 
                   {/* Test Feedback */}
                   {sbTestResult && (
@@ -1473,29 +1388,31 @@ export function App() {
                 {/* 2. Setup Guide for Render & Supabase */}
                 <div className="product-card" style={{ fontSize: 11.5 }}>
                   <div style={{ fontWeight: 800, fontSize: 13.5, marginBottom: 6 }}>
-                    🚀 How to deploy with Supabase & Render
+                    🚀 Secure deployment setup
                   </div>
                   <p style={{ color: '#718279', lineHeight: 1.45, marginBottom: 10 }}>
-                    Follow these 3 quick steps to connect your live Supabase database with your Render deployment:
+                    Keep production credentials in Render and apply only the additive authorization migration after the new server is ready:
                   </p>
 
                   <div style={{ display: 'grid', gap: 10 }}>
                     <div style={{ background: '#f8faf9', border: '1px solid #e8edea', borderRadius: 8, padding: '9px 11px' }}>
-                      <strong style={{ color: '#145c45' }}>1. Run Database Migration in Supabase</strong>
+                      <strong style={{ color: '#145c45' }}>1. Apply the authorization migration</strong>
                       <div style={{ color: '#4e5d52', marginTop: 3 }}>
-                        Open your <strong>Supabase Dashboard → SQL Editor</strong> and execute the script in <code style={{ background: '#eef3f0', padding: '1px 5px', borderRadius: 4 }}>supabase_schema.sql</code> (located in your repo root). This creates all 4 tables: <code style={{ fontSize: 10.5 }}>products</code>, <code style={{ fontSize: 10.5 }}>approved_users</code>, <code style={{ fontSize: 10.5 }}>requisition_requests</code>, and <code style={{ fontSize: 10.5 }}>stock_movements</code> with row-level security.
+                        Apply the new file under <code style={{ background: '#eef3f0', padding: '1px 5px', borderRadius: 4 }}>supabase/migrations</code> using Supabase migrations. Do not run the legacy <code>supabase_schema.sql</code>; it drops and recreates live tables.
                       </div>
                     </div>
 
                     <div style={{ background: '#f8faf9', border: '1px solid #e8edea', borderRadius: 8, padding: '9px 11px' }}>
-                      <strong style={{ color: '#145c45' }}>2. Add Environment Variables in Render</strong>
+                      <strong style={{ color: '#145c45' }}>2. Add private variables to both Render services</strong>
                       <div style={{ color: '#4e5d52', marginTop: 3 }}>
-                        Go to your <strong>Render Dashboard → Your Web Service → Environment</strong> tab and add:
+                        In each service's <strong>Render Dashboard → Environment</strong> tab, add these server-only values:
                         <ul style={{ margin: '4px 0 0 16px', padding: 0 }}>
-                          <li><code style={{ fontWeight: 700 }}>VITE_SUPABASE_URL</code> = your Project URL (<code style={{ fontSize: 10.5 }}>https://xyz.supabase.co</code>)</li>
-                          <li><code style={{ fontWeight: 700 }}>VITE_SUPABASE_ANON_KEY</code> = your Project public anon key</li>
+                          <li><code style={{ fontWeight: 700 }}>SUPABASE_URL</code> = your project URL</li>
+                          <li><code style={{ fontWeight: 700 }}>SUPABASE_SERVICE_ROLE_KEY</code> = server-only Supabase key</li>
+                          <li><code style={{ fontWeight: 700 }}>TELEGRAM_BOT_TOKEN</code> = token for the app's Telegram bot</li>
+                          <li><code style={{ fontWeight: 700 }}>SESSION_SECRET</code> = a new random secret of at least 32 characters</li>
                         </ul>
-                        Then click <strong>Manual Deploy → Clear build cache & deploy</strong> on Render.
+                        Never paste these values into the app or a chat. Render keeps them private from staff browsers.
                       </div>
                     </div>
 
@@ -1503,7 +1420,7 @@ export function App() {
                       <strong style={{ color: '#145c45' }}>3. How Users Start in Telegram Mini App</strong>
                       <div style={{ color: '#4e5d52', marginTop: 3 }}>
                         In <strong>@BotFather</strong>, ensure your Bot Menu Button or WebApp link points to your Render URL: <code style={{ background: '#eef3f0', padding: '1px 5px', borderRadius: 4 }}>https://your-service.onrender.com</code>.
-                        When staff open the app, their Telegram Telegram User ID is automatically sent to the app. Add their Telegram User ID under <strong>Staff Members</strong> above to grant them their respective role!
+                        The server verifies Telegram's signed launch data, then loads each active user's role from the staff roster. Add staff IDs under <strong>Staff Members</strong> after at least one active admin is set up.
                       </div>
                     </div>
                   </div>
@@ -1644,7 +1561,6 @@ export function App() {
                         existing.role = 'admin';
                         existing.is_active = true;
                         saveStoredUsers(existingList);
-                        supabaseService.upsertUser(existing).catch(console.error);
                         setCurrentUser(existing);
                         setUnapprovedTgUser(null);
                         setShowRoleModal(false);
@@ -2102,20 +2018,15 @@ export function App() {
             </div>
 
             <form
-              onSubmit={e => {
+              onSubmit={async e => {
                 e.preventDefault();
                 if (!currentUser) return;
                 try {
-                  createNewProduct(
-                    newSku,
-                    newName,
-                    newUnit,
-                    Number(newMinStock) || 0,
-                    newCategory,
-                    'admin',
-                    Number(newWhseStock) || 0
-                  );
-                  loadData();
+                  await runInventoryAction('create_product', {
+                    sku: newSku, name: newName, unit: newUnit, min_stock: Number(newMinStock) || 0,
+                    category: newCategory, warehouse_stock: Number(newWhseStock) || 0,
+                  }, () => createNewProduct(newSku, newName, newUnit, Number(newMinStock) || 0, newCategory, 'admin', Number(newWhseStock) || 0));
+                  await loadData();
                   setShowAddProduct(false);
                   setNewSku('');
                   setNewName('');
@@ -2200,11 +2111,14 @@ export function App() {
             </div>
 
             <form
-              onSubmit={e => {
+              onSubmit={async e => {
                 e.preventDefault();
                 try {
-                  addApprovedUser(newChatId, newUsername, newDisplayName, newRole, newBranch);
-                  loadData();
+                  await runInventoryAction('add_user', {
+                    telegram_user_id: newChatId.trim(), username: newUsername, display_name: newDisplayName,
+                    role: newRole, location: newBranch,
+                  }, () => addApprovedUser(newChatId, newUsername, newDisplayName, newRole, newBranch));
+                  await loadData();
                   setShowAddUser(false);
                   setNewChatId('');
                   setNewDisplayName('');
@@ -2281,22 +2195,19 @@ export function App() {
             </div>
 
             <form
-              onSubmit={e => {
+              onSubmit={async e => {
                 e.preventDefault();
                 if (!currentUser) return;
                 try {
-                  updateProductDetails(
-                    editingProduct.product_id,
-                    {
-                      name: editingProduct.name,
-                      sku: editingProduct.sku,
-                      unit: editingProduct.unit,
-                      min_stock: editingProduct.min_stock,
-                      warehouse_stock: editingProduct.warehouse_stock,
-                    },
-                    currentUser.role
-                  );
-                  loadData();
+                  await runInventoryAction('update_product', {
+                    product_id: editingProduct.product_id, name: editingProduct.name,
+                    sku: editingProduct.sku, unit: editingProduct.unit, min_stock: editingProduct.min_stock,
+                    warehouse_stock: editingProduct.warehouse_stock,
+                  }, () => updateProductDetails(editingProduct.product_id, {
+                    name: editingProduct.name, sku: editingProduct.sku, unit: editingProduct.unit,
+                    min_stock: editingProduct.min_stock, warehouse_stock: editingProduct.warehouse_stock,
+                  }, currentUser.role));
+                  await loadData();
                   setEditingProduct(null);
                   showToast('Updated!', 'success');
                 } catch (err: any) {
@@ -2366,76 +2277,6 @@ export function App() {
         </div>
       )}
 
-      {/* 11. SUPABASE CREDENTIALS MODAL */}
-      {showSupabaseModal && (
-        <div className="modal-backdrop" onClick={() => setShowSupabaseModal(false)}>
-          <div className="bottom-sheet" onClick={e => e.stopPropagation()}>
-            <div className="sheet-grabber" />
-            <div className="sheet-head">
-              <h3 className="sheet-title">Configure Supabase Project</h3>
-              <button onClick={() => setShowSupabaseModal(false)} style={{ background: 'none', border: 'none' }}>
-                <X size={18} />
-              </button>
-            </div>
-
-            <p style={{ fontSize: 12, color: '#718279', marginBottom: 12, lineHeight: 1.4 }}>
-              Enter your project credentials from <strong>Supabase Dashboard → Project Settings → API</strong>. In production on Render, setting environment variables is recommended.
-            </p>
-
-            <form
-              onSubmit={e => {
-                e.preventDefault();
-                saveManualSupabaseCredentials(sbInputUrl, sbInputKey);
-                setSupabaseConfig(getSupabaseCredentials());
-                setShowSupabaseModal(false);
-                showToast('Supabase settings updated. Syncing now...', 'success');
-                handleCloudSync(false);
-              }}
-            >
-              <div className="form-field">
-                <label className="form-label">Supabase Project URL</label>
-                <input
-                  className="form-input"
-                  placeholder="https://xyzabcdefg.supabase.co"
-                  value={sbInputUrl}
-                  onChange={e => setSbInputUrl(e.target.value)}
-                />
-              </div>
-
-              <div className="form-field">
-                <label className="form-label">Supabase Anon Public API Key</label>
-                <textarea
-                  className="form-textarea"
-                  style={{ minHeight: 70, fontSize: 11, fontFamily: 'monospace' }}
-                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                  value={sbInputKey}
-                  onChange={e => setSbInputKey(e.target.value)}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 10 }}>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => {
-                    saveManualSupabaseCredentials('', '');
-                    setSbInputUrl('');
-                    setSbInputKey('');
-                    setSupabaseConfig(getSupabaseCredentials());
-                    setShowSupabaseModal(false);
-                    showToast('Reset to local offline mode', 'info');
-                  }}
-                >
-                  Clear Keys
-                </button>
-                <button type="submit" className="btn btn-primary">
-                  Save & Connect
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
