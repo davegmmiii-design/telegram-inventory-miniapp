@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Package,
   ClipboardList,
@@ -29,6 +29,7 @@ import {
   AlertCircle,
   ExternalLink,
   Copy,
+  type LucideIcon,
 } from 'lucide-react';
 import {
   Product,
@@ -67,6 +68,38 @@ import { initTelegramApp, triggerHaptic, isInsideTelegram } from './telegram';
 
 type NavTab = 'stock' | 'orders' | 'history' | 'manage';
 
+function DataState({
+  icon: Icon,
+  title,
+  message,
+  loading = false,
+  onRetry,
+  retrying = false,
+}: {
+  icon: LucideIcon;
+  title: string;
+  message: string;
+  loading?: boolean;
+  onRetry?: () => void;
+  retrying?: boolean;
+}) {
+  return (
+    <section className={`data-state${loading ? ' is-loading' : ''}`} role={loading ? 'status' : onRetry ? 'alert' : 'status'} aria-live="polite">
+      <span className="data-state-icon"><Icon size={21} className={loading ? 'data-state-spin' : ''} /></span>
+      <div className="data-state-copy">
+        <h3>{title}</h3>
+        <p>{message}</p>
+      </div>
+      {onRetry && (
+        <button className="btn btn-outline btn-sm data-state-retry" type="button" onClick={onRetry} disabled={retrying}>
+          <RefreshCw size={13} className={retrying ? 'data-state-spin' : ''} />
+          {retrying ? 'Retrying' : 'Try again'}
+        </button>
+      )}
+    </section>
+  );
+}
+
 export function App() {
   // Navigation
   const [activeTab, setActiveTab] = useState<NavTab>('stock');
@@ -85,6 +118,9 @@ export function App() {
   const [users, setUsers] = useState<ApprovedUser[]>([]);
   const [currentUser, setCurrentUser] = useState<ApprovedUser | null>(null);
   const [isAuthenticating, setIsAuthenticating] = useState(true);
+  const [dataStatus, setDataStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [dataError, setDataError] = useState<string | null>(null);
+  const hasLoadedData = useRef(false);
 
   // Cloud & Telegram Mini App State
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
@@ -155,7 +191,8 @@ export function App() {
   // 10. Admin Edit Product Modal
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (showInitialLoading = true) => {
+    if (!hasLoadedData.current && showInitialLoading) setDataStatus('loading');
     // Local personas exist only to let developers preview the screens. They never
     // authenticate with or mutate the production database.
     if (import.meta.env.DEV && !isInsideTelegram()) {
@@ -164,17 +201,30 @@ export function App() {
       setMovements(getStoredMovements());
       setUsers(getStoredUsers());
       setCurrentUser(user => user || getStoredUsers().find(x => x.role === 'admin') || getStoredUsers()[0] || null);
+      hasLoadedData.current = true;
+      setDataStatus('ready');
+      setDataError(null);
       return;
     }
 
-    const session = await supabaseService.getSession();
-    setCurrentUser(session.user);
-    setUnapprovedTgUser(null);
-    const data = await supabaseService.getData();
-    setProducts(data.products);
-    setRequisitions(data.requisitions);
-    setMovements(data.movements);
-    setUsers(data.users);
+    try {
+      const session = await supabaseService.getSession();
+      setCurrentUser(session.user);
+      setUnapprovedTgUser(null);
+      const data = await supabaseService.getData();
+      setProducts(data.products);
+      setRequisitions(data.requisitions);
+      setMovements(data.movements);
+      setUsers(data.users);
+      hasLoadedData.current = true;
+      setDataStatus('ready');
+      setDataError(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The inventory data could not be loaded.';
+      setDataError(message);
+      if (!hasLoadedData.current) setDataStatus('error');
+      throw error;
+    }
   }, []);
 
   // Cloud sync handler
@@ -203,6 +253,8 @@ export function App() {
       setMovements(getStoredMovements());
       setUsers(getStoredUsers());
       setCurrentUser(getStoredUsers().find(x => x.role === 'admin') || getStoredUsers()[0] || null);
+      hasLoadedData.current = true;
+      setDataStatus('ready');
       setIsAuthenticating(false);
       return;
     }
@@ -222,10 +274,15 @@ export function App() {
         setCurrentUser(session.user);
         setAuthenticationError(null);
         setUnapprovedTgUser(null);
-        await loadData();
+        try {
+          await loadData();
+        } catch (error) {
+          // Sign-in succeeded; keep the staff session and show a retry state for data.
+          console.warn('Initial inventory data load failed:', error);
+        }
         if (!cancelled) {
           refreshTimer = window.setInterval(() => {
-            loadData().catch(error => console.warn('Background inventory refresh failed:', error));
+            loadData(false).catch(error => console.warn('Background inventory refresh failed:', error));
           }, 30_000);
         }
       } catch (error) {
@@ -543,7 +600,7 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="main-content">
+        <main className="main-content">
         {/* Toast Alert */}
         {toast && (
           <div className={`toast-bar ${toast.type}`}>
@@ -555,6 +612,28 @@ export function App() {
               <X size={14} />
             </button>
           </div>
+        )}
+
+        {dataStatus === 'ready' && dataError && (
+          <div className="data-refresh-alert" role="alert">
+            <AlertCircle size={17} />
+            <span>Showing the last loaded data. Refresh failed: {dataError}</span>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => handleCloudSync(true)} disabled={isSyncingCloud}>
+              <RefreshCw size={13} className={isSyncingCloud ? 'data-state-spin' : ''} />
+              Retry
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'manage' && dataStatus !== 'ready' && (
+          <DataState
+            icon={dataStatus === 'loading' ? Database : AlertCircle}
+            title={dataStatus === 'loading' ? 'Loading workspace' : 'Workspace data couldn’t load'}
+            message={dataStatus === 'loading' ? 'Loading the product catalog and staff roster…' : dataError || 'Check your connection and try again.'}
+            loading={dataStatus === 'loading'}
+            onRetry={dataStatus === 'error' ? () => handleCloudSync(true) : undefined}
+            retrying={isSyncingCloud}
+          />
         )}
 
         {/* Telegram User Pending Approval Screen */}
@@ -646,7 +725,17 @@ export function App() {
             </div>
 
             {/* Product Cards: Side-by-side Cafe Balance, Warehouse Stock, and Order button (No min stock) */}
-            {filteredProducts.map(p => {
+            {dataStatus === 'loading' ? (
+              <DataState icon={Package} title="Loading stock" message="Getting the latest product balances…" loading />
+            ) : dataStatus === 'error' ? (
+              <DataState icon={AlertCircle} title="Stock couldn’t load" message={dataError || 'Check your connection and try again.'} onRetry={() => handleCloudSync(true)} retrying={isSyncingCloud} />
+            ) : filteredProducts.length === 0 ? (
+              <DataState
+                icon={searchQuery.trim() ? Search : Package}
+                title={searchQuery.trim() ? 'No matching products' : 'No products yet'}
+                message={searchQuery.trim() ? 'Try a different product name, SKU, or category.' : 'Products added to the catalog will appear here.'}
+              />
+            ) : filteredProducts.map(p => {
               const isLow = p.is_active && p.low_stock;
               return (
                 <div key={p.product_id} className={`product-card ${isLow ? 'low-stock' : ''}`}>
@@ -760,12 +849,16 @@ export function App() {
               </button>
             </div>
 
-            {filteredOrders.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '36px 14px', color: '#718279' }}>
-                <ClipboardList size={34} color="#ccd4cf" style={{ margin: '0 auto 8px' }} />
-                <div style={{ fontWeight: 750, color: '#374740' }}>No Orders in this view</div>
-                <div style={{ fontSize: 12, marginTop: 4 }}>Go to Stock to submit a new restock order.</div>
-              </div>
+            {dataStatus === 'loading' ? (
+              <DataState icon={ClipboardList} title="Loading orders" message="Checking the latest requisition status…" loading />
+            ) : dataStatus === 'error' ? (
+              <DataState icon={AlertCircle} title="Orders couldn’t load" message={dataError || 'Check your connection and try again.'} onRetry={() => handleCloudSync(true)} retrying={isSyncingCloud} />
+            ) : filteredOrders.length === 0 ? (
+              <DataState
+                icon={ClipboardList}
+                title={requisitions.length === 0 ? 'No orders yet' : 'No orders in this stage'}
+                message={requisitions.length === 0 ? 'Restock requests will appear here after they are submitted.' : 'Choose another order stage to see the requests there.'}
+              />
             ) : (
               filteredOrders.map(req => {
                 const isPendingAdmin = req.status === 'pending_admin';
@@ -932,12 +1025,16 @@ export function App() {
               )}
             </div>
 
-            {filteredMovements.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '36px 14px', color: '#718279' }}>
-                <History size={34} color="#ccd4cf" style={{ margin: '0 auto 8px' }} />
-                <div style={{ fontWeight: 750, color: '#374740' }}>No History Entries</div>
-                <div style={{ fontSize: 12, marginTop: 4 }}>Inventory movements and delivery reports will appear here.</div>
-              </div>
+            {dataStatus === 'loading' ? (
+              <DataState icon={History} title="Loading activity" message="Fetching recent stock movements…" loading />
+            ) : dataStatus === 'error' ? (
+              <DataState icon={AlertCircle} title="Activity couldn’t load" message={dataError || 'Check your connection and try again.'} onRetry={() => handleCloudSync(true)} retrying={isSyncingCloud} />
+            ) : filteredMovements.length === 0 ? (
+              <DataState
+                icon={History}
+                title={movements.length === 0 ? 'No activity yet' : 'No activity for this filter'}
+                message={movements.length === 0 ? 'Stock changes, deliveries, and purchases will be recorded here.' : 'Choose another activity filter to see matching records.'}
+              />
             ) : (
               filteredMovements.map(m => {
                 const isPositive = m.quantity_delta > 0;
@@ -995,7 +1092,7 @@ export function App() {
         )}
 
         {/* ==================== TAB 4: ADMIN HUB (PRODUCTS CATALOG & STAFF BY TELEGRAM CHAT ID) ==================== */}
-        {activeTab === 'manage' && (
+        {activeTab === 'manage' && dataStatus === 'ready' && (
           currentUser?.role !== 'admin' ? (
             <div className="product-card" style={{ textAlign: 'center', padding: '36px 16px' }}>
               <Shield size={38} color="#d92d20" style={{ margin: '0 auto 10px' }} />
@@ -1104,9 +1201,11 @@ export function App() {
                 </div>
 
                 {filteredCatalogProducts.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '24px 10px', color: '#718279', fontSize: 12 }}>
-                    No catalog products found.
-                  </div>
+                  <DataState
+                    icon={catalogSearch.trim() ? Search : Package}
+                    title={catalogSearch.trim() ? 'No matching catalog items' : 'Catalog is empty'}
+                    message={catalogSearch.trim() ? 'Try a different product name or SKU.' : 'Add a product to start tracking inventory.'}
+                  />
                 ) : (
                   filteredCatalogProducts.map(p => (
                     <div
@@ -1209,7 +1308,7 @@ export function App() {
                     <button
                       className="btn btn-outline btn-sm"
                       style={{ minHeight: 32, padding: '4px 8px' }}
-                      onClick={loadData}
+                      onClick={() => loadData()}
                       title="Reload staff list"
                     >
                       <RefreshCw size={11} />
@@ -1221,7 +1320,9 @@ export function App() {
                   Staff permissions are linked to each user's unique <strong>Telegram Telegram User ID</strong>:
                 </div>
 
-                {users.map(u => (
+                {users.length === 0 ? (
+                  <DataState icon={Users} title="No staff members yet" message="Add an authorized Telegram account to give a team member access." />
+                ) : users.map(u => (
                   <div
                     key={u.telegram_user_id}
                     style={{
