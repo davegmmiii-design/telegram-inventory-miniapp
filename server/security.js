@@ -31,8 +31,8 @@ export function verifyTelegramInitData(initData, botToken, now = Date.now(), max
   if (!hash || !/^[a-f0-9]{64}$/i.test(hash)) throw new Error('Telegram sign-in data is invalid.');
   const entries = [...params.entries()].filter(([key]) => key !== 'hash').sort(([a], [b]) => a.localeCompare(b));
   const dataCheckString = entries.map(([key, value]) => `${key}=${value}`).join('\n');
-  // Telegram derives the WebApp key using HMAC(bot token, "WebAppData").
-  const secretKey = createHmac('sha256', botToken).update('WebAppData').digest();
+  // Telegram specifies HMAC-SHA256(bot token, key="WebAppData").
+  const secretKey = createHmac('sha256', 'WebAppData').update(botToken).digest();
   const expected = createHmac('sha256', secretKey).update(dataCheckString).digest();
   const received = Buffer.from(hash, 'hex');
   if (received.length !== expected.length || !timingSafeEqual(received, expected)) throw new Error('Telegram sign-in data could not be verified.');
