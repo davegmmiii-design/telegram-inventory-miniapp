@@ -1,15 +1,19 @@
 services:
-  # Option A: Fast Global CDN Static Site (Recommended for React SPAs)
+  # Each Render service runs the same protected API and built React app.
   - type: web
     name: zingstock-inventory
     runtime: node
     plan: free
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci && npm run build
     startCommand: npm start
     envVars:
       - key: NODE_VERSION
         value: 20.0.0
-      - key: VITE_SUPABASE_URL
+      - key: SUPABASE_URL
         sync: false
-      - key: VITE_SUPABASE_ANON_KEY
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: SESSION_SECRET
         sync: false
