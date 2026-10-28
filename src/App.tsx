@@ -94,6 +94,7 @@ export function App() {
   // Telegram User Auth State
   const [unapprovedTgUser, setUnapprovedTgUser] = useState<TelegramUser | null>(null);
   const [detectedTgUser, setDetectedTgUser] = useState<TelegramUser | null>(null);
+  const [authenticationError, setAuthenticationError] = useState<string | null>(null);
   const [bypassTelegramBlock, setBypassTelegramBlock] = useState(false);
 
   // Role Switcher Modal
@@ -219,6 +220,7 @@ export function App() {
         }
         if (cancelled) return;
         setCurrentUser(session.user);
+        setAuthenticationError(null);
         setUnapprovedTgUser(null);
         await loadData();
         if (!cancelled) {
@@ -229,6 +231,7 @@ export function App() {
       } catch (error) {
         if (cancelled) return;
         console.warn('Telegram authentication failed:', error);
+        setAuthenticationError(error instanceof Error ? error.message : 'Sign-in could not be completed. Please try again.');
         setCurrentUser(null);
       } finally {
         if (!cancelled) setIsAuthenticating(false);
@@ -500,9 +503,9 @@ export function App() {
           <AlertCircle size={32} color="#b54708" />
           <h2 style={{ margin: '12px 0 8px', color: '#7a271a' }}>Account not authorized</h2>
           <p style={{ color: '#4e5d52', lineHeight: 1.5 }}>
-            {isInsideTelegram()
+            {authenticationError || (isInsideTelegram()
               ? 'This Telegram account is not on the active staff roster. Ask an administrator to add your Telegram user ID, then reopen the app.'
-              : 'Open this inventory app from its Telegram bot to sign in with your approved staff account.'}
+              : 'Open this inventory app from its Telegram bot to sign in with your approved staff account.')}
           </p>
           {detectedTgUser?.id && (
             <p style={{ fontWeight: 700, color: '#145c45' }}>Telegram user ID: {detectedTgUser.id}</p>
