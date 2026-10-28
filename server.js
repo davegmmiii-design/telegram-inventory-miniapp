@@ -65,7 +65,10 @@ function readSession(req) {
 async function getActiveUser(userId) {
   if (!db) throw new Error('The app server is not configured.');
   const { data, error } = await db.from('approved_users').select('telegram_user_id, username, display_name, role, is_active, location, created_at').eq('telegram_user_id', userId).eq('is_active', true).maybeSingle();
-  if (error) throw new Error('Unable to verify your staff account.');
+  if (error) {
+    console.error('Staff directory lookup failed:', error.code || 'unknown', error.message || 'unknown error');
+    throw Object.assign(new Error('Could not check the staff directory. Please try again shortly.'), { status: 503 });
+  }
   return data || null;
 }
 
@@ -137,7 +140,14 @@ async function route(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) {
     if (startupError || !db) return sendJson(res, 503, { error: 'The app server is not configured.' });
-    if (req.method === 'GET' && url.pathname === '/api/health') return sendJson(res, 200, { ok: true });
+    if (req.method === 'GET' && url.pathname === '/api/health') {
+      const { error } = await db.from('approved_users').select('telegram_user_id').limit(1);
+      if (error) {
+        console.error('Database health check failed:', error.code || 'unknown', error.message || 'unknown error');
+        return sendJson(res, 503, { ok: false, error: 'The app cannot reach its staff database.' });
+      }
+      return sendJson(res, 200, { ok: true });
+    }
 
     if (url.pathname === '/api/session' && req.method === 'POST') {
       if (!hasAllowedOrigin(req)) return sendJson(res, 403, { error: 'Request origin is not allowed.' });
