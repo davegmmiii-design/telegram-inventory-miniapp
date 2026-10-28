@@ -205,9 +205,14 @@ export function App() {
         return;
       }
 
-      // Browser persona selection is for local preview only.
-      const previewUser = u.find(x => x.role === 'admin') || u[0];
-      setCurrentUser(previewUser);
+      // Persona selection is permitted only during local development.
+      if (import.meta.env.DEV) {
+        const previewUser = u.find(x => x.role === 'admin') || u[0];
+        setCurrentUser(previewUser);
+      } else {
+        setCurrentUser(null);
+        setUnapprovedTgUser(null);
+      }
     }
   }, [currentUser]);
 
@@ -542,14 +547,16 @@ export function App() {
   const isCafeUser = currentUser?.role === 'cafe_manager' || currentUser?.role === 'cafe_staff';
 
   // Do not render any inventory UI until Telegram identity is approved.
-  if (isInsideTelegram() && !currentUser) {
+  if (!currentUser && !import.meta.env.DEV) {
     return (
       <div className="app-shell" style={{ display: 'grid', placeItems: 'center', padding: 24 }}>
         <section className="product-card" style={{ maxWidth: 440, padding: 24, textAlign: 'center' }}>
           <AlertCircle size={32} color="#b54708" />
           <h2 style={{ margin: '12px 0 8px', color: '#7a271a' }}>Account not authorized</h2>
           <p style={{ color: '#4e5d52', lineHeight: 1.5 }}>
-            This Telegram account is not on the active staff roster. Ask an administrator to add your Telegram user ID, then reopen the app.
+            {isInsideTelegram()
+              ? 'This Telegram account is not on the active staff roster. Ask an administrator to add your Telegram user ID, then reopen the app.'
+              : 'Open this inventory app from its Telegram bot to sign in with your approved staff account.'}
           </p>
           {detectedTgUser?.id && (
             <p style={{ fontWeight: 700, color: '#145c45' }}>Telegram user ID: {detectedTgUser.id}</p>
@@ -572,7 +579,7 @@ export function App() {
         </div>
 
         {/* Browser-only persona selector for local preview; Telegram role comes from the roster. */}
-        {!isInsideTelegram() && <button
+        {import.meta.env.DEV && !isInsideTelegram() && <button
           className="role-pill-btn"
           onClick={() => {
             triggerHaptic('select');
@@ -609,7 +616,7 @@ export function App() {
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 800, fontSize: 15, color: '#7a271a' }}>Telegram Account Not Authorized</div>
                 <div style={{ fontSize: 12, color: '#4e5d52', marginTop: 6, lineHeight: 1.5 }}>
-                  Your Telegram account is not yet on the approved staff roster. To access your cafe or warehouse inventory, share your Chat ID with your store Administrator:
+                  Your Telegram account is not yet on the approved staff roster. To access your cafe or warehouse inventory, share your Telegram User ID with your store Administrator:
                 </div>
 
                 <div style={{ background: '#f4fbf7', border: '1px solid #d0ebe0', borderRadius: 10, padding: '12px 14px', marginTop: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -624,7 +631,7 @@ export function App() {
                     onClick={() => {
                       triggerHaptic('select');
                       navigator.clipboard.writeText(String(unapprovedTgUser.id));
-                      showToast('Copied Chat ID to clipboard!', 'success');
+                      showToast('Copied Telegram User ID to clipboard!', 'success');
                     }}
                   >
                     <Copy size={13} /> Copy ID
@@ -1258,7 +1265,7 @@ export function App() {
                 </div>
 
                 <div style={{ fontSize: 11, color: '#718279', marginBottom: 10, background: '#f6faf7', padding: '8px 10px', borderRadius: 8, border: '1px solid #e2ebe4' }}>
-                  Staff permissions are linked to each user's unique <strong>Telegram Chat ID</strong>:
+                  Staff permissions are linked to each user's unique <strong>Telegram Telegram User ID</strong>:
                 </div>
 
                 {users.map(u => (
@@ -1285,7 +1292,7 @@ export function App() {
                         )}
                       </div>
                       <div style={{ color: '#718279', fontSize: 11, marginTop: 2 }}>
-                        Telegram Chat ID: <strong style={{ color: '#145c45' }}>{u.telegram_user_id}</strong>
+                        Telegram Telegram User ID: <strong style={{ color: '#145c45' }}>{u.telegram_user_id}</strong>
                       </div>
                       <div style={{ color: '#8ca095', fontSize: 10, marginTop: 1 }}>
                         Branch: {u.location} · @{u.username}
@@ -1496,7 +1503,7 @@ export function App() {
                       <strong style={{ color: '#145c45' }}>3. How Users Start in Telegram Mini App</strong>
                       <div style={{ color: '#4e5d52', marginTop: 3 }}>
                         In <strong>@BotFather</strong>, ensure your Bot Menu Button or WebApp link points to your Render URL: <code style={{ background: '#eef3f0', padding: '1px 5px', borderRadius: 4 }}>https://your-service.onrender.com</code>.
-                        When staff open the app, their Telegram Chat ID is automatically sent to the app. Add their Chat ID under <strong>Staff Members</strong> above to grant them their respective role!
+                        When staff open the app, their Telegram Telegram User ID is automatically sent to the app. Add their Telegram User ID under <strong>Staff Members</strong> above to grant them their respective role!
                       </div>
                     </div>
                   </div>
@@ -1570,7 +1577,7 @@ export function App() {
       {/* ==================== MODALS ==================== */}
 
       {/* 1. ROLE SWITCHER MODAL */}
-      {showRoleModal && !isInsideTelegram() && (
+      {showRoleModal && import.meta.env.DEV && !isInsideTelegram() && (
         <div className="modal-backdrop" onClick={() => setShowRoleModal(false)}>
           <div className="bottom-sheet" onClick={e => e.stopPropagation()}>
             <div className="sheet-grabber" />
@@ -1594,7 +1601,7 @@ export function App() {
                       {(detectedTgUser || unapprovedTgUser)?.first_name} (@{(detectedTgUser || unapprovedTgUser)?.username || 'user'})
                     </div>
                     <div style={{ fontSize: 11, color: '#4e5d52' }}>
-                      Chat ID: <strong>{(detectedTgUser || unapprovedTgUser)?.id}</strong>
+                      Telegram User ID: <strong>{(detectedTgUser || unapprovedTgUser)?.id}</strong>
                     </div>
                   </div>
                   <button
@@ -1603,7 +1610,7 @@ export function App() {
                     onClick={() => {
                       triggerHaptic('select');
                       navigator.clipboard.writeText(String((detectedTgUser || unapprovedTgUser)?.id));
-                      showToast('Copied Chat ID!', 'success');
+                      showToast('Copied Telegram User ID!', 'success');
                     }}
                   >
                     <Copy size={11} /> Copy
@@ -2186,7 +2193,7 @@ export function App() {
           <div className="bottom-sheet" onClick={e => e.stopPropagation()}>
             <div className="sheet-grabber" />
             <div className="sheet-head">
-              <h3 className="sheet-title">Add User by Chat ID</h3>
+              <h3 className="sheet-title">Add User by Telegram User ID</h3>
               <button onClick={() => setShowAddUser(false)} style={{ background: 'none', border: 'none' }}>
                 <X size={18} />
               </button>
@@ -2208,7 +2215,7 @@ export function App() {
               }}
             >
               <div className="form-field">
-                <label className="form-label">Telegram Chat ID (Number)</label>
+                <label className="form-label">Telegram Telegram User ID (Number)</label>
                 <input
                   className="form-input"
                   required
