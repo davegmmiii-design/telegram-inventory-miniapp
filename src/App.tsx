@@ -29,6 +29,8 @@ import {
   AlertCircle,
   ExternalLink,
   Copy,
+  ArrowRight,
+  LayoutDashboard,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -66,7 +68,7 @@ import {
 import { supabaseService } from './supabaseService';
 import { initTelegramApp, triggerHaptic, isInsideTelegram } from './telegram';
 
-type NavTab = 'stock' | 'orders' | 'history' | 'manage';
+type NavTab = 'home' | 'stock' | 'orders' | 'history' | 'manage';
 
 function DataState({
   icon: Icon,
@@ -102,7 +104,7 @@ function DataState({
 
 export function App() {
   // Navigation
-  const [activeTab, setActiveTab] = useState<NavTab>('stock');
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [adminSection, setAdminSection] = useState<'products' | 'staff' | 'database'>('products');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogFilter, setCatalogFilter] = useState<'all' | 'active' | 'inactive'>('all');
@@ -322,6 +324,16 @@ export function App() {
   const pendingAdminCount = useMemo(() => requisitions.filter(r => r.status === 'pending_admin').length, [requisitions]);
   const warehouseQueueCount = useMemo(() => requisitions.filter(r => r.status === 'approved_warehouse').length, [requisitions]);
   const inTransitCount = useMemo(() => requisitions.filter(r => r.status === 'dispatched').length, [requisitions]);
+  const openRequisitionCount = useMemo(() => requisitions.filter(r => r.status === 'pending_admin' || r.status === 'approved_warehouse' || r.status === 'dispatched').length, [requisitions]);
+  const activeStaffCount = useMemo(() => users.filter(user => user.is_active).length, [users]);
+  const dashboardTasks = useMemo(() => {
+    const role = currentUser?.role;
+    const relevantStatus = role === 'admin' ? 'pending_admin' : role === 'warehouse_manager' ? 'approved_warehouse' : 'dispatched';
+    return requisitions
+      .filter(request => request.status === relevantStatus)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .slice(0, 4);
+  }, [currentUser?.role, requisitions]);
 
   // Filtered Products for Stock Page
   const filteredProducts = useMemo(() => {
@@ -547,6 +559,23 @@ export function App() {
   const isWarehouseUser = currentUser?.role === 'warehouse_manager';
   const isAdminUser = currentUser?.role === 'admin';
   const isCafeUser = currentUser?.role === 'cafe_manager' || currentUser?.role === 'cafe_staff';
+  const ordersBadgeCount = isAdminUser ? pendingAdminCount : isWarehouseUser ? warehouseQueueCount : inTransitCount;
+  const suggestedCafeProduct = products.find(product => product.is_active && product.low_stock) || products.find(product => product.is_active);
+
+  const openOrders = (filter: 'all' | 'pending' | 'active' | 'done') => {
+    setOrderFilter(filter);
+    setActiveTab('orders');
+  };
+
+  const requestCafeRestock = () => {
+    if (!suggestedCafeProduct) {
+      setActiveTab('stock');
+      return;
+    }
+    setOrderModalProduct(suggestedCafeProduct);
+    setOrderQty(String(Math.max(1, suggestedCafeProduct.min_stock * 2 - suggestedCafeProduct.balance)));
+    setOrderReason('Restock request');
+  };
 
   // Do not render any inventory UI until Telegram identity is approved.
   if (isAuthenticating) {
@@ -709,6 +738,168 @@ export function App() {
                 {currentUser?.role.replace('_', ' ')}
               </span>
             </div>
+
+        {/* ==================== ROLE HOME DASHBOARD ==================== */}
+        {activeTab === 'home' && (
+          dataStatus === 'loading' ? (
+            <DataState icon={LayoutDashboard} title="Preparing your workspace" message="Loading your role-specific inventory overview…" loading />
+          ) : dataStatus === 'error' ? (
+            <DataState icon={AlertCircle} title="Your workspace couldn’t load" message={dataError || 'Check your connection and try again.'} onRetry={() => handleCloudSync(true)} retrying={isSyncingCloud} />
+          ) : (
+            <div className="dashboard-view">
+              <section className="dashboard-welcome">
+                <div className="dashboard-welcome-copy">
+                  <span className="dashboard-eyebrow">{currentUser?.location || 'Inventory workspace'}</span>
+                  <h1>Welcome back, {currentUser?.display_name?.split(' ')[0] || 'there'}</h1>
+                  <p>
+                    {isAdminUser && 'Your overview of approvals, stock alerts, and team access.'}
+                    {isWarehouseUser && 'Keep incoming stock organized and move approved requests to dispatch.'}
+                    {isCafeUser && 'Check your cafe balances, request restocks, and keep deliveries up to date.'}
+                  </p>
+                </div>
+                {isAdminUser ? (
+                  <button className="btn btn-primary dashboard-primary-action" onClick={() => openOrders(pendingAdminCount ? 'pending' : 'all')}>
+                    <ClipboardList size={16} /> {pendingAdminCount ? 'Review approvals' : 'View requests'} <ArrowRight size={15} />
+                  </button>
+                ) : isWarehouseUser ? (
+                  <button className="btn btn-primary dashboard-primary-action" onClick={() => openOrders('active')}>
+                    <Truck size={16} /> {warehouseQueueCount ? 'Open dispatch queue' : 'View requests'} <ArrowRight size={15} />
+                  </button>
+                ) : (
+                  <button className="btn btn-primary dashboard-primary-action" onClick={requestCafeRestock}>
+                    <Plus size={16} /> Request restock <ArrowRight size={15} />
+                  </button>
+                )}
+              </section>
+
+              <div className="dashboard-metrics">
+                {isAdminUser ? (
+                  <>
+                    <div className="dashboard-metric metric-attention">
+                      <span className="dashboard-metric-icon"><ClipboardList size={18} /></span>
+                      <div><span className="dashboard-metric-value">{pendingAdminCount}</span><span className="dashboard-metric-label">Needs approval</span></div>
+                      <button type="button" onClick={() => openOrders('pending')} aria-label="Review pending approvals"><ArrowRight size={16} /></button>
+                    </div>
+                    <div className="dashboard-metric metric-warning">
+                      <span className="dashboard-metric-icon"><Package size={18} /></span>
+                      <div><span className="dashboard-metric-value">{lowStockCount}</span><span className="dashboard-metric-label">Low stock items</span></div>
+                      <button type="button" onClick={() => setActiveTab('stock')} aria-label="Review low stock items"><ArrowRight size={16} /></button>
+                    </div>
+                    <div className="dashboard-metric metric-neutral">
+                      <span className="dashboard-metric-icon"><Users size={18} /></span>
+                      <div><span className="dashboard-metric-value">{activeStaffCount}</span><span className="dashboard-metric-label">Active staff</span></div>
+                      <button type="button" onClick={() => { setAdminSection('staff'); setActiveTab('manage'); }} aria-label="Manage active staff"><ArrowRight size={16} /></button>
+                    </div>
+                  </>
+                ) : isWarehouseUser ? (
+                  <>
+                    <div className="dashboard-metric metric-attention">
+                      <span className="dashboard-metric-icon"><Warehouse size={18} /></span>
+                      <div><span className="dashboard-metric-value">{warehouseQueueCount}</span><span className="dashboard-metric-label">Ready to dispatch</span></div>
+                      <button type="button" onClick={() => openOrders('active')} aria-label="Open warehouse dispatch queue"><ArrowRight size={16} /></button>
+                    </div>
+                    <div className="dashboard-metric metric-neutral">
+                      <span className="dashboard-metric-icon"><Truck size={18} /></span>
+                      <div><span className="dashboard-metric-value">{inTransitCount}</span><span className="dashboard-metric-label">In transit</span></div>
+                      <button type="button" onClick={() => openOrders('active')} aria-label="View in-transit requests"><ArrowRight size={16} /></button>
+                    </div>
+                    <div className="dashboard-metric metric-neutral">
+                      <span className="dashboard-metric-icon"><Package size={18} /></span>
+                      <div><span className="dashboard-metric-value">{products.filter(product => product.is_active).length}</span><span className="dashboard-metric-label">Active products</span></div>
+                      <button type="button" onClick={() => setActiveTab('stock')} aria-label="View warehouse stock"><ArrowRight size={16} /></button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="dashboard-metric metric-warning">
+                      <span className="dashboard-metric-icon"><Coffee size={18} /></span>
+                      <div><span className="dashboard-metric-value">{lowStockCount}</span><span className="dashboard-metric-label">Low stock items</span></div>
+                      <button type="button" onClick={() => setActiveTab('stock')} aria-label="View low stock items"><ArrowRight size={16} /></button>
+                    </div>
+                    <div className="dashboard-metric metric-attention">
+                      <span className="dashboard-metric-icon"><ClipboardList size={18} /></span>
+                      <div><span className="dashboard-metric-value">{openRequisitionCount}</span><span className="dashboard-metric-label">Open requests</span></div>
+                      <button type="button" onClick={() => openOrders('active')} aria-label="View open requests"><ArrowRight size={16} /></button>
+                    </div>
+                    <div className="dashboard-metric metric-neutral">
+                      <span className="dashboard-metric-icon"><Truck size={18} /></span>
+                      <div><span className="dashboard-metric-value">{inTransitCount}</span><span className="dashboard-metric-label">Awaiting delivery</span></div>
+                      <button type="button" onClick={() => openOrders('active')} aria-label="View awaiting deliveries"><ArrowRight size={16} /></button>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="dashboard-panels">
+                <section className="dashboard-panel">
+                  <div className="dashboard-panel-header">
+                    <div><span className="dashboard-eyebrow">{isAdminUser ? 'Approval queue' : isWarehouseUser ? 'Warehouse queue' : 'Delivery queue'}</span><h2>{isAdminUser ? 'Requests needing your review' : isWarehouseUser ? 'Ready for dispatch' : 'Deliveries to confirm'}</h2></div>
+                    <button type="button" className="dashboard-text-link" onClick={() => openOrders(isAdminUser ? 'pending' : 'active')}>View all <ArrowRight size={14} /></button>
+                  </div>
+                  {dashboardTasks.length ? (
+                    <div className="dashboard-task-list">
+                      {dashboardTasks.map(request => (
+                        <button key={request.id} type="button" className="dashboard-task" onClick={() => openOrders(isAdminUser ? 'pending' : 'active')}>
+                          <span className="dashboard-task-icon">{isAdminUser ? <ClipboardList size={17} /> : isWarehouseUser ? <Truck size={17} /> : <Package size={17} />}</span>
+                          <span className="dashboard-task-copy"><strong>{request.product_name}</strong><small>{request.cafe_name || request.created_by_name} · {new Date(request.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small></span>
+                          <span className="dashboard-task-quantity">{formatNumber(request.approved_quantity || request.requested_quantity)} {request.unit}</span>
+                          <ArrowRight className="dashboard-task-arrow" size={15} />
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="dashboard-clear-state"><CheckCircle2 size={20} /><div><strong>{isAdminUser ? 'You’re all caught up' : isWarehouseUser ? 'No dispatches waiting' : 'No deliveries waiting'}</strong><span>{isAdminUser ? 'New restock requests will appear here.' : isWarehouseUser ? 'Approved requests will appear here when they are ready to ship.' : 'Dispatched orders will appear here when they arrive.'}</span></div></div>
+                  )}
+                </section>
+
+                <section className="dashboard-panel dashboard-quick-panel">
+                  <div className="dashboard-panel-header"><div><span className="dashboard-eyebrow">Shortcuts</span><h2>Quick actions</h2></div></div>
+                  <div className="dashboard-quick-actions">
+                    {isAdminUser ? (
+                      <>
+                        <button type="button" onClick={() => openOrders('pending')}><span><ClipboardList size={17} /></span><strong>Review requests</strong><ArrowRight size={15} /></button>
+                        <button type="button" onClick={() => { setAdminSection('products'); setActiveTab('manage'); }}><span><Package size={17} /></span><strong>Manage products</strong><ArrowRight size={15} /></button>
+                        <button type="button" onClick={() => { setAdminSection('staff'); setActiveTab('manage'); }}><span><Users size={17} /></span><strong>Manage staff</strong><ArrowRight size={15} /></button>
+                      </>
+                    ) : isWarehouseUser ? (
+                      <>
+                        <button type="button" onClick={() => openOrders('active')}><span><Truck size={17} /></span><strong>Dispatch requests</strong><ArrowRight size={15} /></button>
+                        <button type="button" onClick={() => setActiveTab('stock')}><span><Warehouse size={17} /></span><strong>Adjust warehouse stock</strong><ArrowRight size={15} /></button>
+                        <button type="button" onClick={() => setActiveTab('history')}><span><History size={17} /></span><strong>View stock activity</strong><ArrowRight size={15} /></button>
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" onClick={requestCafeRestock}><span><Plus size={17} /></span><strong>Request a restock</strong><ArrowRight size={15} /></button>
+                        <button type="button" onClick={() => setActiveTab('stock')}><span><Coffee size={17} /></span><strong>Record cafe usage</strong><ArrowRight size={15} /></button>
+                        <button type="button" onClick={() => openOrders('active')}><span><Package size={17} /></span><strong>Track deliveries</strong><ArrowRight size={15} /></button>
+                      </>
+                    )}
+                  </div>
+                </section>
+              </div>
+
+              <section className="dashboard-recent">
+                <div className="dashboard-panel-header">
+                  <div><span className="dashboard-eyebrow">Latest updates</span><h2>Recent stock activity</h2></div>
+                  <button type="button" className="dashboard-text-link" onClick={() => setActiveTab('history')}>View history <ArrowRight size={14} /></button>
+                </div>
+                {filteredMovements.length ? (
+                  <div className="dashboard-recent-list">
+                    {filteredMovements.slice(0, 4).map(movement => (
+                      <div className="dashboard-recent-item" key={movement.id}>
+                        <span className={`dashboard-recent-icon ${movement.quantity_delta > 0 ? 'positive' : 'negative'}`}>{movement.quantity_delta > 0 ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}</span>
+                        <span className="dashboard-recent-copy"><strong>{movement.product_name || 'Inventory update'}</strong><small>{movement.target_location === 'warehouse' ? 'Warehouse' : 'Cafe'} · {movement.note || 'Stock movement'}</small></span>
+                        <span className={`dashboard-recent-quantity ${movement.quantity_delta > 0 ? 'positive' : 'negative'}`}>{movement.quantity_delta > 0 ? '+' : ''}{formatNumber(movement.quantity_delta)} {movement.unit}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="dashboard-clear-state"><History size={19} /><div><strong>No stock activity yet</strong><span>Purchases, deliveries, and usage will be listed here.</span></div></div>
+                )}
+              </section>
+            </div>
+          )
+        )}
 
         {/* ==================== TAB 1: STOCK BALANCES ==================== */}
         {activeTab === 'stock' && (
@@ -1542,6 +1733,17 @@ export function App() {
       {(!unapprovedTgUser || bypassTelegramBlock) && (
         <nav className="bottom-nav-bar">
           <button
+            className={`nav-tab-btn ${activeTab === 'home' ? 'active' : ''}`}
+            onClick={() => {
+              triggerHaptic('select');
+              setActiveTab('home');
+            }}
+          >
+            <LayoutDashboard size={19} />
+            <span>Home</span>
+          </button>
+
+          <button
             className={`nav-tab-btn ${activeTab === 'stock' ? 'active' : ''}`}
             onClick={() => {
               triggerHaptic('select');
@@ -1562,9 +1764,9 @@ export function App() {
           >
             <ClipboardList size={19} />
             <span>Orders</span>
-            {(pendingAdminCount + warehouseQueueCount) > 0 && (
+            {ordersBadgeCount > 0 && (
               <span className="nav-badge-dot" style={{ background: '#026aa2' }}>
-                {pendingAdminCount + warehouseQueueCount}
+                {ordersBadgeCount}
               </span>
             )}
           </button>
