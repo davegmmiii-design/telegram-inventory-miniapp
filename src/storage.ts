@@ -270,7 +270,7 @@ export function createRequisitionRequest(
 
   const reqs = getStoredRequisitions();
   const newReq: RequisitionRequest = {
-    id: `REQ-${Math.floor(1000 + Math.random() * 9000)}`,
+    id: `REQ-${crypto.randomUUID()}`,
     product_id: product.product_id,
     product_name: product.name,
     sku: product.sku,
@@ -386,7 +386,12 @@ export function dispatchRequisitionByWarehouse(
   if (pIndex !== -1) {
     const prod = products[pIndex];
     const currentWhse = prod.warehouse_stock !== undefined ? prod.warehouse_stock : 0;
-    prod.warehouse_stock = Math.max(0, Math.round((currentWhse - dispatchQty) * 1000) / 1000);
+    if (currentWhse < dispatchQty) {
+      throw new Error(
+        `Cannot dispatch ${dispatchQty} ${prod.unit}. Warehouse stock is only ${currentWhse} ${prod.unit}.`
+      );
+    }
+    prod.warehouse_stock = Math.round((currentWhse - dispatchQty) * 1000) / 1000;
     products[pIndex] = prod;
     saveStoredProducts(products);
 
