@@ -47,6 +47,9 @@ export function initTelegramApp(): TelegramWebApp | null {
       if (typeof tg.setHeaderColor === 'function') {
         tg.setHeaderColor('#145c45');
       }
+      if (typeof tg.setBackgroundColor === 'function') {
+        tg.setBackgroundColor('#f4f7f5');
+      }
     } catch (err) {
       console.warn('Telegram WebApp initialization error:', err);
     }
