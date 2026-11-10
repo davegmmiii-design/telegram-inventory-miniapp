@@ -579,7 +579,17 @@ export function App() {
 
   // Do not render any inventory UI until Telegram identity is approved.
   if (isAuthenticating) {
-    return <div className="app-shell" style={{ display: 'grid', placeItems: 'center', padding: 24 }}>Checking your staff access…</div>;
+    return (
+      <main className="startup-screen" role="status" aria-live="polite">
+        <section className="startup-card">
+          <span className="startup-mark" aria-hidden="true">Z</span>
+          <p className="startup-eyebrow">ZingStock Inventory</p>
+          <h1>Preparing your workspace</h1>
+          <p className="startup-message">Checking your Telegram access and loading inventory…</p>
+          <span className="startup-spinner" aria-hidden="true" />
+        </section>
+      </main>
+    );
   }
 
   if (!currentUser && !import.meta.env.DEV) {
